@@ -172,7 +172,7 @@ class ClaudeCodeProvider:
             raise ProviderError(INSTALL_HINT)
         system = "\n\n".join(m.content for m in messages if m.role == "system")
         text = "\n\n".join(m.content for m in messages if m.role != "system")
-        with tempfile.TemporaryDirectory(prefix="openskydive-claude-") as cwd:
+        with tempfile.TemporaryDirectory(prefix="openskydive-claude-", ignore_cleanup_errors=True) as cwd:
             proc = await asyncio.create_subprocess_exec(
                 *build_argv(claude, self.model, system),
                 stdin=asyncio.subprocess.PIPE,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import threading
+import time
 from ctypes import wintypes
 
 import comtypes
@@ -24,7 +25,8 @@ _ROLES = {
 ACTIONABLE = set(_ROLES.values()) - {"Text"}
 _NAME, _TYPE, _ID, _RECT, _ENABLED, _PASSWORD, _HWND = 30005, 30003, 30011, 30001, 30010, 30019, 30020
 _INVOKE, _VALUE, _TOGGLE, _SELECT, _EXPAND = 10000, 10002, 10015, 10010, 10005
-_VALUE_TEXT = 30045
+_VALUE_TEXT, _IS_SELECTED = 30045, 30079
+_CONTENT = {"TextField", "TextArea", "ComboBox", "Cell"}
 MAX_ELEMENTS = 150
 
 
@@ -56,7 +58,7 @@ class Tree:
         self.uia.ConnectionTimeout = 2000
         self.uia.TransactionTimeout = 3000
         self.request = self.uia.CreateCacheRequest()
-        for prop in (_NAME, _TYPE, _ID, _RECT, _ENABLED, _PASSWORD, _HWND):
+        for prop in (_NAME, _TYPE, _ID, _RECT, _ENABLED, _PASSWORD, _HWND, _VALUE_TEXT):
             self.request.AddProperty(prop)
         for pattern in (_INVOKE, _VALUE, _TOGGLE, _SELECT, _EXPAND):
             self.request.AddPattern(pattern)
@@ -102,19 +104,16 @@ class Tree:
                 el["enabled"] = False
             if raw.CachedIsPassword:
                 el["password"] = True
-            elif role in ("TextField", "TextArea", "ComboBox"):
-                value = self._pattern(raw, _VALUE, "IUIAutomationValuePattern")
-                try:
-                    text = clean(value.CurrentValue) if value else ""
-                except comtypes.COMError:
-                    text = ""
+            elif role in _CONTENT:
+                text = clean(raw.GetCachedPropertyValue(_VALUE_TEXT))
                 if text:
                     el["value"] = text
             key = (role, name if role != "TextArea" else "", aid, raw.CachedNativeWindowHandle)
             seen[key] = seen.get(key, 0) + 1
             rows.append(((*key, seen[key]), el, raw))
-        # Phần tử bấm được đi trước, để giới hạn số lượng không cắt mất chúng.
-        rows.sort(key=lambda row: row[1]["role"][2:] not in ACTIONABLE)
+        # Ô nhập và ô bảng đi trước, rồi tới phần tử bấm được: thanh công cụ dài (Excel, Word)
+        # không được đẩy chúng ra khỏi phần gửi cho model.
+        rows.sort(key=lambda row: 0 if row[1]["role"][2:] in _CONTENT else 1 if row[1]["role"][2:] in ACTIONABLE else 2)
         self.elements, self._raw = {}, {}
         for key, el, raw in rows[:MAX_ELEMENTS]:
             n = self._ids.setdefault(key, len(self._ids) + 1)
@@ -217,9 +216,51 @@ class Tree:
         # Không gọi SetFocus của UIA: nó kéo cửa sổ lên trước mặt người dùng.
         win.click(self.hwnd, *self.centre(n))
 
+    def _fill_excel(self, n: int, text: str) -> None:
+        raw = self._raw[n]
+        root = self.uia.ElementFromHandle(wintypes.HWND(self.hwnd))
+        same = self.uia.CreateAndCondition(
+            self.uia.CreatePropertyCondition(_NAME, raw.CachedName), self.uia.CreatePropertyCondition(_TYPE, 50029)
+        )
+
+        def now(prop: int):
+            # Phải tìm lại ô mỗi lần: phần tử đang giữ có thể trả trạng thái cũ.
+            return root.FindFirst(4, same).GetCurrentPropertyValue(prop)
+
+        def until(check, seconds: float) -> bool:
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                try:
+                    if check():
+                        return True
+                except (comtypes.COMError, ValueError):  # Excel đang bận
+                    pass
+                time.sleep(0.03)
+            return False
+
+        def plain(s: str | None) -> str:
+            return "".join(c for c in s or "" if c.isalnum()).casefold()
+
+        before = now(_VALUE_TEXT)
+        for _ in range(3):
+            win.click(self.hwnd, *self.centre(n))
+            # Gõ trước khi Excel chọn xong ô thì chữ rơi mất.
+            if not until(lambda: now(_IS_SELECTED), 1.5):
+                continue
+            win.type_text(self.hwnd, text)
+            win.press(self.hwnd, ["return"])
+            # Excel có thể định dạng lại (350000 -> 350,000) hoặc tính công thức.
+            if until(lambda: (got := now(_VALUE_TEXT)) != before or plain(got) == plain(text), 1.5):
+                return
+        raise LaneError(f"Excel không nhận chữ ở ô #{n}")
+
     def fill(self, n: int, text: str) -> None:
         if self.elements[n].get("password"):
             raise LaneError("ô mật khẩu: người dùng phải tự nhập")
+        if self.elements[n]["role"] == "AXCell" and win.class_name(self.hwnd) == "XLMAIN":
+            # Excel nhận SetValue và đọc lại đúng chữ đó, nhưng không ghi gì vào bảng tính.
+            self._fill_excel(n, " ".join(text.split()))
+            return
         native = self._native(n)
         handler = self._pattern(self._raw[n], _VALUE, "IUIAutomationValuePattern")
         if handler:

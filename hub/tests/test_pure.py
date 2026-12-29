@@ -206,3 +206,31 @@ def test_tool_result_cannot_forge_a_user_turn():
 def test_long_system_prompt_moves_off_the_command_line():
     msgs, _ = to_plan_messages([{"role": "system", "content": "s" * 40_000}, {"role": "user", "content": "chào"}], [])
     assert len(msgs[0].content) <= 12_000 and msgs[1].content.count("s") >= 28_000 and msgs[1].content.endswith("chào")
+
+
+def test_manager_accepts_only_its_own_windows():
+    from types import SimpleNamespace
+
+    from jarvis_hub.lanes import LaneError
+    from jarvis_hub.manager import _json, _tasks
+
+    windows = [SimpleNamespace(hwnd=11), SimpleNamespace(hwnd=22)]
+    items = [
+        {"window": 3, "do": "x"},
+        {"window": True, "do": "x"},
+        {"window": 2, "do": " b "},
+        {"window": 2, "do": "c"},
+        "rác",
+    ]
+    assert [(t.window, t.do) for t in _tasks(items, windows)] == [(22, "b")]
+    assert _json('```json\n{"tasks": []}\n```') == {"tasks": []}
+    with pytest.raises(LaneError):
+        _json("không có gì")
+
+
+def test_numbers_in_a_report_must_come_from_somewhere():
+    from jarvis_hub.lanes import unseen_numbers
+
+    assert unseen_numbers("12 × 45 = 540", "tính 12 × 45", 'text "Display is 1,035"') == ["540"]
+    assert unseen_numbers("4.200.000 đồng", "x", 'text "Display is 4,200,000"') == []
+    assert unseen_numbers("đã điền 3 ô", "x") == []

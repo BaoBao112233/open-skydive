@@ -22,6 +22,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("tasks", nargs="+", metavar="CỬA_SỔ=VIỆC", help='ví dụ "notepad.exe=gõ \'xin chào\'" hoặc "=mở notepad"')
     r.add_argument("--provider", default="")
     r.add_argument("--live", action="store_true", help="thao tác thật; mặc định chỉ chạy thử")
+    t = sub.add_parser("team", help="một agent quản lý chia mục tiêu cho nhiều agent, mỗi agent một cửa sổ")
+    t.add_argument("goal")
+    t.add_argument("windows", nargs="+", metavar="CỬA_SỔ", help="tên, số hoặc .exe của cửa sổ")
+    t.add_argument("--provider", required=True)
+    t.add_argument("--live", action="store_true", help="thao tác thật; mặc định chỉ chạy thử")
     sub.add_parser("overlay")
     sub.add_parser("ask")
     a = p.parse_args(argv)
@@ -75,6 +80,20 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             file.update(lambda data: data.update({a.vendor: value}))
         print("Đã lưu. Khởi động lại hub để áp dụng.")
+    elif a.cmd == "team":
+        from .lanes import Engine
+        from .manager import run_team
+        from .win import find_window
+
+        engine = Engine()
+        try:
+            summary, results = run_team(engine, a.goal, [find_window(w) for w in a.windows], a.provider, dry_run=not a.live)
+        finally:
+            engine.close()
+        for r in results:
+            print(json.dumps(r.compact(), ensure_ascii=False))
+        print(summary)
+        return 0 if all(r.ok for r in results) else 1
     elif a.cmd == "run":
         from .lanes import Engine, Task
 

@@ -1,5 +1,6 @@
 """Chạy thật trên desktop, chỉ trong các cửa sổ do bộ test tự mở."""
 
+import ctypes
 import time
 
 import pytest
@@ -256,3 +257,109 @@ def test_jarvis_windows_are_off_limits():
         assert p.wait(5) == 0
     finally:
         p.kill()
+
+
+def test_manager_gives_each_agent_its_window_and_retries_only_failures(engine, forms):
+    import json
+
+    from jarvis_hub.manager import run_team
+
+    replies = [
+        json.dumps(
+            {"tasks": [{"window": 1, "do": "điền ô Tên là An rồi bấm nút Lưu"}, {"window": 2, "do": "bấm nút Không Có"}]}
+        ),
+        'done "FAILED: không có nút đó"',
+        json.dumps(
+            {
+                "redo": [{"window": 1, "do": "bấm nút Lưu"}, {"window": 2, "do": "điền ô Tên là Bình rồi bấm nút Lưu"}],
+                "summary": "x",
+            }
+        ),
+        json.dumps({"redo": [], "summary": "Đã lưu An và Bình"}),
+    ]
+    e = engine()
+    e._provider = lambda spec: FakeProvider(script=[replies.pop(0)])
+    plans, events = [], []
+    e.on_event = lambda *a: events.append(a)
+    windows = [win.find_window(h) for h in forms[:2]]
+    summary, results = run_team(
+        e, "ghi An và Bình", windows, "fake:x", on_plan=lambda t: plans.append([x.window for x in t])
+    )
+    assert summary == "Đã lưu An và Bình" and [r.ok for r in results] == [True, True], results
+    assert plans == [forms[:2], [forms[1]]]  # việc đã xong không bị làm lại
+    assert "đã lưu Bình" in lines(e, forms[1]) and {i for i, *_ in events} == {0, 1}
+
+
+def test_manager_never_works_around_a_refusal(engine, forms):
+    import json
+
+    from jarvis_hub.manager import run_team
+
+    replies = [
+        json.dumps({"tasks": [{"window": 1, "do": "bấm nút Xóa"}]}),
+        json.dumps({"redo": [{"window": 1, "do": "bấm nút Lưu"}], "summary": "bị từ chối"}),
+    ]
+    e = engine(answer=False)
+    e._provider = lambda spec: FakeProvider(script=[replies.pop(0)])
+    plans = []
+    _, results = run_team(e, "xóa", [win.find_window(forms[0])], "fake:x", on_plan=plans.append)
+    assert len(plans) == 1 and results[0].refused and not results[0].ok
+
+
+def test_excel_cell_is_really_written(engine, tmp_path):
+    """Excel nhận SetValue của UIA rồi bỏ đi mà không báo lỗi, nên phải đọc thẳng bảng tính."""
+    import os
+    import subprocess
+
+    exe = os.path.expandvars(r"%ProgramFiles%\Microsoft Office\root\Office16\EXCEL.EXE")
+    if not os.path.exists(exe):
+        pytest.skip("cần Excel")
+    book = tmp_path / "jarvis-thu.csv"
+    book.write_text("Ten,So\n", encoding="ascii")
+    proc = subprocess.Popen([exe, "/x", str(book)])
+    try:
+        end = time.monotonic() + 30
+        while not (found := [w for w in win.windows() if "jarvis-thu" in w.title]) and time.monotonic() < end:
+            time.sleep(0.2)
+        hwnd = found[0].hwnd
+        e = engine()
+        while not (ids := _cells(e, hwnd)).get("B2") and time.monotonic() < end:
+            time.sleep(0.3)
+        e._provider = lambda spec: FakeProvider(script=[f'type {ids["A2"]} "An Nhiên"\ntype {ids["B2"]} "12"\ndone "xong"'])
+        r = e.run([Task("nhập dòng 2", hwnd)], "fake:x")[0]
+        assert r.ok, r
+        assert _excel_values(hwnd, "A2:B2") == (("An Nhiên", 12.0),)
+    finally:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+
+
+def _excel_values(hwnd, cells):
+    """Mô hình đối tượng của đúng cửa sổ Excel này. CoGetObject có thể mở bản khác từ đĩa."""
+    from ctypes import wintypes
+
+    import comtypes.automation
+    import comtypes.client
+
+    user32 = ctypes.WinDLL("user32")
+    user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user32.FindWindowExW.restype = wintypes.HWND
+    grid = user32.FindWindowExW(user32.FindWindowExW(hwnd, None, "XLDESK", None), None, "EXCEL7", None)
+    found = ctypes.POINTER(comtypes.automation.IDispatch)()
+    ctypes.oledll.oleacc.AccessibleObjectFromWindow(
+        wintypes.HWND(grid), 0xFFFFFFF0, ctypes.byref(comtypes.automation.IDispatch._iid_), ctypes.byref(found)
+    )
+    return comtypes.client.dynamic.Dispatch(found).ActiveSheet.Range(cells).Value2
+
+
+def _cells(e, hwnd):
+    rows = (x.split(maxsplit=2) for x in e.look(hwnd)["elements"])
+    return {r[2].split('"')[1]: r[0] for r in rows if r[1] == "cell" and '"' in r[2]}
+
+
+def test_a_blind_result_is_sent_back_to_the_model(engine, forms):
+    n = _ids(engine(), forms[2])["Tên"]
+    replies = [f'type {n} "1035"\ndone "kết quả là 540"', 'done "kết quả là 1035"']
+    e = engine()
+    e._provider = lambda spec: FakeProvider(script=replies)
+    r = e.run([Task("gõ số vào ô", forms[2])], "fake:x")[0]
+    assert r.ok and r.summary == "kết quả là 1035" and r.turns == 2, r

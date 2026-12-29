@@ -3,6 +3,13 @@
 Trợ lý AI cho Windows: điều khiển nhiều cửa sổ cùng lúc bằng nhiều con trỏ, dùng được gói Claude hoặc ChatGPT
 bạn đã đăng ký, có pet trên màn hình chỉnh được giao diện.
 
+[![Một agent quản lý và bốn agent điều khiển Chrome, Máy tính, Excel và Word cùng lúc](docs/demo/bon-agent.gif)](docs/demo/bon-agent.mp4)
+
+Một agent quản lý chia việc cho bốn agent, mỗi agent một con trỏ và một ứng dụng. Cảnh quay thật với gói Claude,
+không tua; phần chờ lúc đầu được cắt bớt, và mỗi thao tác được thêm 1 giây nghỉ cho dễ nhìn.
+[Xem video nét hơn (MP4)](docs/demo/bon-agent.mp4). Tự quay lại: `.venv\Scripts\python.exe hub\demo\team.py --video demo.mp4`
+(cần Chrome, Excel, Word và ffmpeg).
+
 Gộp từ [open-skydive](https://github.com/BaoBao112233/open-skydive),
 [Jarvis-AI](https://github.com/ducanh040102/Jarvis-AI) và
 [femme-roomba-pet](https://github.com/ducanh040102/femme-roomba-pet). Xem [NOTICE.md](NOTICE.md).
@@ -49,6 +56,17 @@ Mỗi việc đi theo đường rẻ nhất làm được:
 1. Lệnh tức thì ("mở...", "bấm nút...", "điền ô... là..."), hiểu 8 ngôn ngữ, không gọi AI.
 2. Macro: việc AI đã làm xong một lần thì lần sau chạy lại không cần AI.
 3. AI, với danh sách nút và ô dạng chữ. Chỉ gửi ảnh khi ứng dụng gần như không lộ phần tử nào.
+
+### Agent quản lý
+
+Giao một mục tiêu cho cả đội; agent quản lý chia việc, theo dõi, rồi kiểm tra báo cáo:
+
+```powershell
+.venv\Scripts\python.exe -m jarvis_hub team "Tính 12 x 45 và ghi kết quả vào Excel" calculator excel --provider claudecode:sonnet --live
+```
+
+Bỏ `--live` để chạy thử. Việc hỏng được làm lại một lần; việc bạn đã từ chối thì không. Các agent chạy song song và
+không chờ kết quả của nhau, nên quản lý tự tính trước giá trị mà agent khác cần. Model vẫn có thể sai: hãy xem lại kết quả.
 
 ### Số đo
 

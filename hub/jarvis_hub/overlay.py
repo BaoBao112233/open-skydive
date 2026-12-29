@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
 import queue
 import subprocess
 import sys
@@ -80,6 +81,7 @@ def main() -> None:
     from openskydive._win32 import ensure_dpi_aware
 
     ensure_dpi_aware()
+    hide_after = float(os.environ.get("JARVIS_CURSOR_HOLD_S") or HIDE_AFTER_S)
     inbox: queue.SimpleQueue = queue.SimpleQueue()
 
     def read() -> None:
@@ -138,7 +140,7 @@ def main() -> None:
             k = 1 - (1 - k) ** 3
             c["pos"] = tuple(round(a + (b - a) * k) for a, b in zip(c["start"], c["end"]))
             c["top"].geometry("+%d+%d" % c["pos"])
-            if now - c["t0"] > HIDE_AFTER_S:
+            if now - c["t0"] > hide_after:
                 c["top"].withdraw()
                 del c["t0"]
         root.after(12, tick)

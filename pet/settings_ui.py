@@ -1,0 +1,1306 @@
+"""Tabbed settings window for Jarvis Pet."""
+
+from __future__ import annotations
+
+import ctypes
+import glob
+import os
+import tkinter as tk
+from tkinter import messagebox
+from typing import Callable, List, Tuple
+
+from PIL import Image, ImageTk
+
+import appearance_ui
+import i18n
+import locales
+import sound_fx
+import stats_ui
+import win_utils
+
+# UI palette
+BG_OUTER = "#0B0910"
+BG_PANEL = "#13101B"
+BG_SIDEBAR = "#0F0C16"
+BG_ROW = "#1B1626"
+BG_ROW_ALT = "#221C30"
+BG_BTN = "#261F36"
+BG_BTN_HOVER = "#352A4A"
+BORDER_DIM = "#4A3B5C"
+BORDER_BRIGHT = "#F06292"
+ACCENT = "#E94D88"
+ACCENT_DARK = "#8E2851"
+ACCENT_HOVER = "#FF6FA5"
+TEXT_MAIN = "#F5EFF8"
+TEXT_SUB = "#A79AB8"
+TEXT_GOLD = "#F5C469"
+OFF_BG = "#191423"
+OFF_FG = "#7E7290"
+
+
+def _apply_dark_titlebar(win: tk.Toplevel) -> None:
+    """Enable Windows 10/11 dark mode titlebar via DWM."""
+    try:
+        hwnd = win_utils.get_tk_hwnd(win)
+        if not hwnd:
+            return
+        val = ctypes.c_int(1)
+        for attr in (20, 19):
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(hwnd), attr, ctypes.byref(val), ctypes.sizeof(val)
+            )
+    except Exception:
+        pass
+
+
+class SettingsWindow:
+    """Tabbed dark Settings window."""
+
+    TABS: List[Tuple[str, str, str]] = [
+        ("appearance", "✦  Giao diện", "✦  Appearance"),
+        ("movement", "✦  Di chuyển", "✦  Movement"),
+        ("character", "✦  Vui nhộn", "✦  Fun"),
+        ("interact", "✦  Tương tác", "✦  Interactions"),
+        ("audio", "✦  Âm thanh & Nhạc", "✦  Audio & Music"),
+        ("achievements", "✦  Thành tựu", "✦  Achievements"),
+        ("system", "✦  Hệ thống", "✦  System"),
+    ]
+
+    def _t(self, vi: str, en: str, *values: object) -> str:
+        return locales.text(getattr(self.app, "ui_lang", "vi"), vi, en, *values)
+
+    def _rebuild_all(self) -> None:
+        if self.closed:
+            return
+        self.win.title(f"{self.app.pet_name} // {i18n.tr('settings', self.app.ui_lang)}")
+        for w in self.outer.winfo_children():
+            w.destroy()
+        self._tab_buttons.clear()
+        self._build_chrome()
+        self.select_tab(self.active_tab, play_sound=False)
+
+    def __init__(
+        self, app, on_close: Callable[[], None] | None = None, initial_tab: str = "appearance"
+    ) -> None:
+        self.app = app
+        self.on_close_cb = on_close
+        self.closed = False
+        self.active_tab = initial_tab
+        self._tab_buttons: dict[str, tk.Button] = {}
+        self._thumb_photo: ImageTk.PhotoImage | None = None
+        self._refresh_job: str | None = None
+
+        self.win = tk.Toplevel(app.root)
+        self.win.title(f"{self.app.pet_name} // {i18n.tr('settings', self.app.ui_lang)}")
+        self.win.configure(bg=BG_OUTER)
+        self.win.attributes("-topmost", True)
+        self.win.resizable(True, True)
+        self.win.minsize(740, 540)
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+        self.win.bind("<Escape>", lambda _e: self.close())
+
+        ico = os.path.join(app.script_dir, "tray.ico")
+        if os.path.isfile(ico):
+            try:
+                self.win.iconbitmap(ico)
+            except Exception:
+                pass
+
+        # Center on primary work area
+        w, h = 820, 620
+        bl, bt, br, bb = win_utils.get_primary_work_area()
+        x = bl + max(20, (br - bl - w) // 2)
+        y = bt + max(20, (bb - bt - h) // 2)
+        self.win.geometry(f"{w}x{h}+{x}+{y}")
+        _apply_dark_titlebar(self.win)
+
+        # Outer double-border container
+        self.outer = tk.Frame(
+            self.win,
+            bg=BG_PANEL,
+            highlightthickness=2,
+            highlightbackground=BORDER_DIM,
+        )
+        self.outer.pack(fill="both", expand=True, padx=8, pady=8)
+
+        self._build_chrome()
+        self.win.bind("<MouseWheel>", self._on_mousewheel)
+        self.select_tab(self.active_tab, play_sound=False)
+        self._schedule_status_refresh()
+
+    def _build_chrome(self) -> None:
+        outer = self.outer
+        self._build_header(outer)
+
+        # Middle split: Left Sidebar + Right Scrollable Content
+        body = tk.Frame(outer, bg=BG_PANEL)
+        body.pack(fill="both", expand=True, padx=10, pady=(6, 6))
+
+        self.sidebar = tk.Frame(
+            body,
+            bg=BG_SIDEBAR,
+            width=184,
+            highlightthickness=1,
+            highlightbackground=BORDER_DIM,
+        )
+        self.sidebar.pack(side="left", fill="y", padx=(0, 10))
+        self.sidebar.pack_propagate(False)
+        self._build_sidebar()
+
+        content_shell = tk.Frame(
+            body,
+            bg=BG_PANEL,
+            highlightthickness=1,
+            highlightbackground=BORDER_DIM,
+        )
+        content_shell.pack(side="left", fill="both", expand=True)
+
+        self.canvas = tk.Canvas(
+            content_shell, bg=BG_PANEL, bd=0, highlightthickness=0
+        )
+        self.scrollbar = tk.Scrollbar(
+            content_shell, orient="vertical", command=self.canvas.yview
+        )
+        self.inner = tk.Frame(self.canvas, bg=BG_PANEL)
+        self.inner_id = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.scrollbar.pack(side="right", fill="y")
+
+        self.inner.bind(
+            "<Configure>",
+            lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")),
+        )
+        self.canvas.bind(
+            "<Configure>",
+            lambda e: self.canvas.itemconfigure(self.inner_id, width=e.width),
+        )
+        self._build_footer(outer)
+
+    # --- UI Sound Helpers ---
+    def _play_ui_click(self, important: bool = False) -> None:
+        if not self.app.sfx_enabled or self.app.is_audio_suppressed():
+            return
+        fn = "ui_confirm.wav" if important else "ui_click.wav"
+        p = os.path.join(self.app.audio_dir, "sfx", fn)
+        if os.path.isfile(p):
+            sound_fx.play_sfx(p, volume=self.app.sfx_volume)
+
+    def _on_mousewheel(self, event: tk.Event) -> None:
+        if self.closed:
+            return
+        try:
+            self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        except Exception:
+            pass
+
+    # --- Header / Sidebar / Footer ---
+    def _build_header(self, parent: tk.Frame) -> None:
+        hdr = tk.Frame(parent, bg=BG_OUTER, padx=14, pady=10)
+        hdr.pack(fill="x")
+
+        # Portrait badge of the active skin
+        thumb_path = str(self.app.active_skin.main)
+        if os.path.isfile(thumb_path):
+            try:
+                im = Image.open(thumb_path).convert("RGBA")
+                im.thumbnail((54, 46), Image.Resampling.LANCZOS)
+                self._thumb_photo = ImageTk.PhotoImage(im)
+                tk.Label(hdr, image=self._thumb_photo, bg=BG_OUTER, bd=0).pack(
+                    side="left", padx=(0, 12)
+                )
+            except Exception:
+                pass
+
+        title_col = tk.Frame(hdr, bg=BG_OUTER)
+        title_col.pack(side="left", fill="y")
+        tk.Label(
+            title_col,
+            text=f"✦  {self.app.pet_name}  ✦",
+            font=("Georgia", 13, "bold"),
+            bg=BG_OUTER,
+            fg=TEXT_MAIN,
+        ).pack(anchor="w")
+        tk.Label(
+            title_col,
+            text="Jarvis Pet — Desktop Companion",
+            font=("Segoe UI", 8),
+            bg=BG_OUTER,
+            fg=TEXT_SUB,
+        ).pack(anchor="w")
+
+        # 1-click Presets + UI Language switcher on right side of header
+        preset_col = tk.Frame(hdr, bg=BG_OUTER)
+        preset_col.pack(side="right")
+        top_r = tk.Frame(preset_col, bg=BG_OUTER)
+        top_r.pack(anchor="e", pady=(0, 3))
+        tk.Label(
+            top_r,
+            text=self._t("PRESET NHANH", "QUICK PRESETS"),
+            font=("Segoe UI", 7, "bold"),
+            bg=BG_OUTER,
+            fg=TEXT_GOLD,
+        ).pack(side="left", padx=(0, 8))
+        names = {label: code for code, label in i18n.LANG_NAMES.items()}
+        current = tk.StringVar(value=i18n.LANG_NAMES[self.app.ui_lang])
+        menu = tk.OptionMenu(top_r, current, *names, command=lambda v: self.app.set_language(names[v]))
+        menu.configure(bg=BG_BTN, fg=TEXT_MAIN, relief="flat", bd=0, highlightthickness=0,
+                       font=("Segoe UI", 8, "bold"))
+        menu.pack(side="left")
+        p_row = tk.Frame(preset_col, bg=BG_OUTER)
+        p_row.pack(anchor="e")
+        for lbl, pid in [
+            ("Chill", "chill"),
+            ("DVD Chaos", "dvd_chaos"),
+            ("Study", "study"),
+        ]:
+            b = tk.Button(
+                p_row,
+                text=lbl,
+                font=("Segoe UI", 8, "bold"),
+                bg=BG_BTN,
+                fg=TEXT_MAIN,
+                activebackground=ACCENT,
+                activeforeground="#FFFFFF",
+                relief="flat",
+                bd=0,
+                padx=8,
+                pady=3,
+                cursor="hand2",
+                command=lambda p=pid: self._apply_preset(p),
+            )
+            b.pack(side="left", padx=2)
+
+        # Accent divider line
+        tk.Frame(parent, bg=BORDER_BRIGHT, height=2).pack(fill="x")
+
+    def _build_sidebar(self) -> None:
+        tk.Label(
+            self.sidebar,
+            text=self._t("━━  DANH MỤC  ━━", "━━  CATEGORIES  ━━"),
+            font=("Segoe UI", 8, "bold"),
+            bg=BG_SIDEBAR,
+            fg=TEXT_GOLD,
+            pady=6,
+        ).pack(fill="x")
+
+        for key, label_vi, label_en in self.TABS:
+            btn = tk.Button(
+                self.sidebar,
+                text="✦  " + (i18n.tr(key, self.app.ui_lang) if key == "appearance"
+                                else self._t(label_vi[3:], label_en[3:])),
+                anchor="w",
+                font=("Segoe UI", 9, "bold"),
+                bg=BG_SIDEBAR,
+                fg=TEXT_SUB,
+                activebackground=BG_ROW_ALT,
+                activeforeground=TEXT_MAIN,
+                relief="flat",
+                bd=0,
+                padx=12,
+                pady=6,
+                cursor="hand2",
+                command=lambda k=key: self.select_tab(k),
+            )
+            btn.pack(fill="x", padx=6, pady=1)
+            self._tab_buttons[key] = btn
+
+        # Quick action buttons at bottom of sidebar
+        tk.Frame(self.sidebar, bg=BORDER_DIM, height=1).pack(
+            fill="x", padx=10, pady=6, side="bottom"
+        )
+        for text, cmd in [
+            (self._t("🥃  Đoán ly nước", "🥃  Glass Roulette"), lambda: (self._play_ui_click(), self.app.open_shot_roulette())),
+            (self._t("🪙  Tung đồng xu", "🪙  Coin Toss"), lambda: (self._play_ui_click(), self.app.open_coin_toss())),
+            (self._t("🔔  Rung chuông gọi", "🔔  Ring Bell"), lambda: (self._play_ui_click(), self.app.ring_bell())),
+            (self._t("🍸  Thả ly nước", "🍸  Drop Drink"), lambda: (self._play_ui_click(), self.app.drop_drink())),
+        ]:
+            tk.Button(
+                self.sidebar,
+                text=text,
+                anchor="w",
+                font=("Segoe UI", 9),
+                bg=BG_ROW,
+                fg=TEXT_MAIN,
+                activebackground=ACCENT,
+                activeforeground="#FFFFFF",
+                relief="flat",
+                bd=0,
+                padx=10,
+                pady=4,
+                cursor="hand2",
+                command=cmd,
+            ).pack(side="bottom", fill="x", padx=8, pady=1)
+
+    def _build_footer(self, parent: tk.Frame) -> None:
+        tk.Frame(parent, bg=BORDER_DIM, height=1).pack(fill="x")
+        foot = tk.Frame(parent, bg=BG_OUTER, padx=12, pady=8)
+        foot.pack(fill="x")
+
+        self.status_lbl = tk.Label(
+            foot,
+            text="",
+            font=("Segoe UI", 8),
+            bg=BG_OUTER,
+            fg=TEXT_SUB,
+        )
+        self.status_lbl.pack(side="left")
+
+        for txt, bg, cmd in [
+            (self._t("Đóng", "Close"), ACCENT, self.close),
+            (self._t("Mặc định", "Defaults"), BG_BTN, self._reset_defaults),
+            (self._t("Đưa về cạnh", "Snap to Edge"), BG_BTN, lambda: (self._play_ui_click(), self.app.snap_all())),
+        ]:
+            tk.Button(
+                foot,
+                text=txt,
+                font=("Segoe UI", 9, "bold"),
+                bg=bg,
+                fg=TEXT_MAIN,
+                activebackground=ACCENT_HOVER,
+                activeforeground="#FFFFFF",
+                relief="flat",
+                bd=0,
+                padx=12,
+                pady=4,
+                cursor="hand2",
+                command=cmd,
+            ).pack(side="right", padx=4)
+
+    def _schedule_status_refresh(self) -> None:
+        if self.closed:
+            return
+        try:
+            pomo_txt = self._t("Tắt", "Off")
+            if self.app.pomodoro_enabled:
+                import time
+                rem = max(0, int(round(self.app.next_break_at - time.monotonic())))
+                mm, ss = divmod(rem, 60)
+                pomo_txt = f"{mm:02d}:{ss:02d}"
+            txt = (
+                f"{self._t('Mức năng lượng', 'Fizz')}: {self.app.drunk_level}%   •   "
+                f"Pomodoro: {pomo_txt}   •   "
+                f"{self._t('Clone', 'Clones')}: {len(self.app.clones)}"
+            )
+            self.status_lbl.configure(text=txt)
+            self._refresh_job = self.win.after(1000, self._schedule_status_refresh)
+        except Exception:
+            pass
+
+    def _apply_preset(self, pid: str) -> None:
+        self._play_ui_click(important=True)
+        self.app.apply_preset(pid)
+        self.select_tab(self.active_tab, play_sound=False)
+
+    def _reset_defaults(self) -> None:
+        self._play_ui_click(important=True)
+        self.app.reset_defaults()
+        self.select_tab(self.active_tab, play_sound=False)
+
+    # --- Reusable widgets ---
+    def _section_title(self, text: str) -> None:
+        f = tk.Frame(self.inner, bg=BG_PANEL)
+        f.pack(fill="x", padx=14, pady=(12, 4))
+        tk.Label(
+            f,
+            text=f"✦  {text.upper()}",
+            font=("Georgia", 10, "bold"),
+            bg=BG_PANEL,
+            fg=TEXT_GOLD,
+        ).pack(side="left")
+        tk.Frame(f, bg=BORDER_DIM, height=1).pack(
+            side="left", fill="x", expand=True, padx=(10, 0), pady=2
+        )
+
+    def _bind_wrap(self, container: tk.Widget, labels: List[tk.Label]) -> None:
+        def _on_cfg(event: tk.Event) -> None:
+            wrap = max(120, event.width - 4)
+            for lbl in labels:
+                if int(lbl.cget("wraplength") or 0) != wrap:
+                    lbl.configure(wraplength=wrap)
+        container.bind("<Configure>", _on_cfg)
+
+    def _toggle_row(
+        self,
+        title: str,
+        subtitle: str,
+        getter: Callable[[], bool],
+        on_toggle: Callable[[bool], None],
+    ) -> None:
+        row = tk.Frame(
+            self.inner,
+            bg=BG_ROW,
+            padx=12,
+            pady=8,
+            highlightthickness=1,
+            highlightbackground="#2C233B",
+        )
+        row.pack(fill="x", padx=14, pady=3)
+
+        # Reserve toggle button space FIRST so long subtitles never push it off-screen
+        btn = tk.Button(
+            row,
+            width=7,
+            font=("Segoe UI", 8, "bold"),
+            relief="flat",
+            bd=0,
+            pady=4,
+            cursor="hand2",
+        )
+
+        def _paint() -> None:
+            val = bool(getter())
+            btn.configure(
+                text="ON" if val else "OFF",
+                bg=ACCENT if val else OFF_BG,
+                fg="#FFFFFF" if val else OFF_FG,
+                activebackground=ACCENT_HOVER if val else BG_BTN_HOVER,
+                activeforeground="#FFFFFF",
+            )
+
+        def _click() -> None:
+            self._play_ui_click()
+            on_toggle(not bool(getter()))
+            _paint()
+
+        btn.configure(command=_click)
+        btn.pack(side="right", padx=(10, 0))
+        _paint()
+
+        left = tk.Frame(row, bg=BG_ROW)
+        left.pack(side="left", fill="x", expand=True)
+        labels: List[tk.Label] = []
+        title_lbl = tk.Label(
+            left, text=title, font=("Segoe UI", 9, "bold"), bg=BG_ROW, fg=TEXT_MAIN,
+            justify="left", anchor="w", wraplength=380,
+        )
+        title_lbl.pack(anchor="w", fill="x")
+        labels.append(title_lbl)
+        if subtitle:
+            sub_lbl = tk.Label(
+                left, text=subtitle, font=("Segoe UI", 8), bg=BG_ROW, fg=TEXT_SUB,
+                justify="left", anchor="w", wraplength=380,
+            )
+            sub_lbl.pack(anchor="w", fill="x")
+            labels.append(sub_lbl)
+        self._bind_wrap(left, labels)
+
+    def _choice_row(
+        self,
+        title: str,
+        subtitle: str,
+        options: List[Tuple[str, object]],
+        getter: Callable[[], object],
+        on_select: Callable[[object], None],
+        per_row: int = 4,
+    ) -> None:
+        row = tk.Frame(
+            self.inner,
+            bg=BG_ROW,
+            padx=12,
+            pady=8,
+            highlightthickness=1,
+            highlightbackground="#2C233B",
+        )
+        row.pack(fill="x", padx=14, pady=3)
+
+        tk.Label(
+            row, text=title, font=("Segoe UI", 9, "bold"), bg=BG_ROW, fg=TEXT_MAIN
+        ).pack(anchor="w")
+        if subtitle:
+            tk.Label(
+                row, text=subtitle, font=("Segoe UI", 8), bg=BG_ROW, fg=TEXT_SUB
+            ).pack(anchor="w", pady=(0, 5))
+
+        grid = tk.Frame(row, bg=BG_ROW)
+        grid.pack(fill="x", pady=(4, 0))
+        btns: List[Tuple[object, tk.Button]] = []
+
+        def _paint() -> None:
+            cur = getter()
+            for v, b in btns:
+                active = v == cur
+                b.configure(
+                    bg=ACCENT if active else BG_BTN,
+                    fg="#FFFFFF" if active else TEXT_SUB,
+                    activebackground=ACCENT_HOVER if active else BG_BTN_HOVER,
+                    activeforeground="#FFFFFF",
+                )
+
+        def _pick(v: object) -> None:
+            self._play_ui_click()
+            on_select(v)
+            _paint()
+
+        for i, (lbl, val) in enumerate(options):
+            b = tk.Button(
+                grid,
+                text=lbl,
+                font=("Segoe UI", 8, "bold"),
+                relief="flat",
+                bd=0,
+                padx=10,
+                pady=5,
+                cursor="hand2",
+                command=lambda v=val: _pick(v),
+            )
+            b.grid(row=i // per_row, column=i % per_row, sticky="ew", padx=2, pady=2)
+            grid.columnconfigure(i % per_row, weight=1)
+            btns.append((val, b))
+        _paint()
+
+    def _slider_row(
+        self,
+        title: str,
+        subtitle: str,
+        getter: Callable[[], int],
+        on_change: Callable[[int], None],
+    ) -> None:
+        row = tk.Frame(
+            self.inner,
+            bg=BG_ROW,
+            padx=12,
+            pady=8,
+            highlightthickness=1,
+            highlightbackground="#2C233B",
+        )
+        row.pack(fill="x", padx=14, pady=3)
+
+        top = tk.Frame(row, bg=BG_ROW)
+        top.pack(fill="x")
+        val_lbl = tk.Label(
+            top,
+            text=f"{int(getter())}%",
+            font=("Georgia", 10, "bold"),
+            bg=BG_ROW,
+            fg=TEXT_GOLD,
+            width=5,
+            anchor="e",
+        )
+        val_lbl.pack(side="right")
+
+        left = tk.Frame(top, bg=BG_ROW)
+        left.pack(side="left", fill="x", expand=True)
+        labels: List[tk.Label] = []
+        title_lbl = tk.Label(
+            left, text=title, font=("Segoe UI", 9, "bold"), bg=BG_ROW, fg=TEXT_MAIN,
+            justify="left", anchor="w", wraplength=380,
+        )
+        title_lbl.pack(anchor="w", fill="x")
+        labels.append(title_lbl)
+        if subtitle:
+            sub_lbl = tk.Label(
+                left, text=subtitle, font=("Segoe UI", 8), bg=BG_ROW, fg=TEXT_SUB,
+                justify="left", anchor="w", wraplength=380,
+            )
+            sub_lbl.pack(anchor="w", fill="x")
+            labels.append(sub_lbl)
+        self._bind_wrap(left, labels)
+
+        def _on_move(raw_val: str) -> None:
+            v = max(0, min(100, int(float(raw_val))))
+            val_lbl.configure(text=f"{v}%")
+            on_change(v)
+
+        scale = tk.Scale(
+            row,
+            from_=0,
+            to=100,
+            orient="horizontal",
+            showvalue=False,
+            bg=BG_ROW,
+            fg=TEXT_MAIN,
+            troughcolor=OFF_BG,
+            activebackground=ACCENT_HOVER,
+            highlightthickness=0,
+            bd=0,
+            sliderlength=18,
+            command=_on_move,
+        )
+        scale.set(int(getter()))
+        scale.pack(fill="x", pady=(4, 0))
+
+    def _action_row(
+        self,
+        title: str,
+        subtitle: str,
+        buttons: List[Tuple[str, Callable[[], None]]],
+    ) -> None:
+        row = tk.Frame(
+            self.inner,
+            bg=BG_ROW,
+            padx=12,
+            pady=8,
+            highlightthickness=1,
+            highlightbackground="#2C233B",
+        )
+        row.pack(fill="x", padx=14, pady=3)
+
+        right = tk.Frame(row, bg=BG_ROW)
+        right.pack(side="right", padx=(10, 0))
+        for lbl, fn in buttons:
+            tk.Button(
+                right,
+                text=lbl,
+                font=("Segoe UI", 8, "bold"),
+                bg=BG_BTN,
+                fg=TEXT_MAIN,
+                activebackground=ACCENT,
+                activeforeground="#FFFFFF",
+                relief="flat",
+                bd=0,
+                padx=10,
+                pady=5,
+                cursor="hand2",
+                command=lambda f=fn: (self._play_ui_click(), f()),
+            ).pack(side="left", padx=2)
+
+        left = tk.Frame(row, bg=BG_ROW)
+        left.pack(side="left", fill="x", expand=True)
+        labels: List[tk.Label] = []
+        title_lbl = tk.Label(
+            left, text=title, font=("Segoe UI", 9, "bold"), bg=BG_ROW, fg=TEXT_MAIN,
+            justify="left", anchor="w", wraplength=320,
+        )
+        title_lbl.pack(anchor="w", fill="x")
+        labels.append(title_lbl)
+        if subtitle:
+            sub_lbl = tk.Label(
+                left, text=subtitle, font=("Segoe UI", 8), bg=BG_ROW, fg=TEXT_SUB,
+                justify="left", anchor="w", wraplength=320,
+            )
+            sub_lbl.pack(anchor="w", fill="x")
+            labels.append(sub_lbl)
+        self._bind_wrap(left, labels)
+
+    # --- Tab Switching & Content Builders ---
+    def select_tab(
+        self, tab_key: str, play_sound: bool = True, keep_scroll: float | None = None
+    ) -> None:
+        if play_sound:
+            self._play_ui_click()
+        self.active_tab = tab_key
+        for k, b in self._tab_buttons.items():
+            if k == tab_key:
+                b.configure(bg=ACCENT, fg="#FFFFFF")
+            else:
+                b.configure(bg=BG_SIDEBAR, fg=TEXT_SUB)
+
+        for w in self.inner.winfo_children():
+            w.destroy()
+
+        if tab_key == "appearance":
+            appearance_ui.render(self)
+        elif tab_key == "movement":
+            self._render_movement_tab()
+        elif tab_key == "character":
+            self._render_character_tab()
+        elif tab_key == "interact":
+            self._render_interact_tab()
+        elif tab_key == "audio":
+            self._render_audio_tab()
+        elif tab_key == "achievements":
+            self._render_achievements_tab()
+        elif tab_key == "system":
+            self._render_system_tab()
+
+        if keep_scroll is not None:
+            self.win.after_idle(lambda: self.canvas.yview_moveto(keep_scroll))
+        else:
+            self.canvas.yview_moveto(0.0)
+
+    def _set_var_and_call(self, var, val, fn: Callable[[], None]) -> None:
+        var.set(val)
+        fn()
+
+    def _render_movement_tab(self) -> None:
+        app = self.app
+        t = self._t
+        self._section_title(t("Chế độ di chuyển", "Movement Mode"))
+        self._toggle_row(
+            t("Chạy tự động", "Auto Move"),
+            t("Tắt để giữ pet đứng yên tại chỗ", "Turn off to keep pet stationary"),
+            lambda: app.moving,
+            lambda v: self._set_var_and_call(app.moving_var, v, app.toggle_moving),
+        )
+        self._choice_row(
+            t("Vùng di chuyển", "Movement Area"),
+            t("Chọn cạnh màn hình, đậu trên cửa sổ hoặc bay tự do", "Choose a screen edge, window perch, or free-roam mode"),
+            [
+                (t("Dưới (Taskbar)", "Bottom (Taskbar)"), "bottom"),
+                (t("Trên", "Top"), "top"),
+                (t("Trái", "Left"), "left"),
+                (t("Phải", "Right"), "right"),
+                (t("Vòng 4 cạnh", "4-Edge Loop"), "perimeter"),
+                (t("Đậu cửa sổ", "Window Perch"), "window_perch"),
+                (t("Nảy kiểu DVD", "DVD Bounce"), "dvd"),
+                (t("Theo trỏ chuột", "Follow Mouse"), "follow_mouse"),
+            ],
+            lambda: app.edge_mode,
+            lambda m: app.set_edge_mode(str(m)),
+            per_row=4,
+        )
+        self._choice_row(
+            t("Hướng trượt", "Slide Direction"),
+            t("Hướng di chuyển dọc theo cạnh màn hình", "Direction of movement along the screen edge"),
+            [
+                (t("Phải → Trái (KĐH)", "Right → Left (CW)"), "cw"),
+                (t("Trái → Phải (Ngược)", "Left → Right (CCW)"), "ccw"),
+                (t("Bật qua lại 2 đầu", "Bounce Back & Forth"), "bounce"),
+            ],
+            lambda: app.slide_dir,
+            lambda d: app.set_slide_dir(str(d)),
+            per_row=3,
+        )
+
+        self._section_title(t("Tốc độ & Kích thước", "Speed & Size"))
+        self._choice_row(
+            t("Tốc độ trượt", "Slide Speed"),
+            "",
+            [
+                (t("Chậm (0.5)", "Slow (0.5)"), 0.5),
+                (t("Vừa (1)", "Normal (1)"), 1),
+                (t("Nhanh (2)", "Fast (2)"), 2),
+                (t("Siêu nhanh (4)", "Turbo (4)"), 4),
+            ],
+            lambda: app.speed_px_per_tick,
+            lambda s: app.set_speed(float(s)),
+            per_row=4,
+        )
+        self._choice_row(
+            t("Kích thước nhân vật", "Character Size"),
+            "",
+            [
+                (t("Nhỏ (80px)", "Small (80px)"), 80),
+                (t("Gốc (112px)", "Default (112px)"), 112),
+                (t("Vừa (140px)", "Medium (140px)"), 140),
+                (t("Lớn (200px)", "Large (200px)"), 200),
+                (t("Rất lớn (260px)", "XL (260px)"), 260),
+            ],
+            lambda: app.target_height,
+            lambda h: app.set_size(int(h)),
+            per_row=5,
+        )
+
+        self._section_title(t("Hiển thị & Đa màn hình", "Display & Multi-Monitor"))
+        mon_cnt = win_utils.get_monitor_count()
+        self._toggle_row(
+            t('Đa màn hình — trượt xuyên màn ({0} màn)', 'Multi-monitor — slide across screens ({0} monitors)', mon_cnt),
+            t("Tắt nếu bạn chỉ muốn pet chạy trên màn hình chính", "Turn off to keep pet on your primary monitor"),
+            lambda: app.multi_monitor,
+            lambda v: self._set_var_and_call(app.multi_mon_var, v, app.toggle_multi_monitor),
+        )
+        self._toggle_row(
+            t("Xoay nhân vật theo cạnh màn hình", "Rotate Character to Screen Edge"),
+            t("Tự xoay người khi bò lên cạnh trái, phải hoặc trên", "Automatically rotate when crawling along left, right, or top edges"),
+            lambda: app.rotate_to_edge,
+            lambda v: self._set_var_and_call(app.rotate_var, v, app.toggle_rotate_to_edge),
+        )
+        self._toggle_row(
+            t("Lật hướng khi đổi chiều", "Flip Sprite on Reverse"),
+            t("Lật mặt nhân vật theo hướng di chuyển", "Mirror character to face the direction of movement"),
+            lambda: app.flip_on_reverse,
+            lambda v: self._set_var_and_call(app.flip_var, v, app.toggle_flip),
+        )
+
+    def _render_character_tab(self) -> None:
+        app = self.app
+        t = self._t
+        self._section_title(t("Quân đoàn bản sao (Clones)", "Clone Army"))
+        self._action_row(
+            t('Bản sao hiện tại: {0} con', 'Active Clones: {0}', len(app.clones)),
+            t("Đẻ thêm bản sao để mở tiệc trên desktop", "Spawn extra clones for a desktop party"),
+            [
+                ("+1", lambda: (app.spawn_clones(1), self.select_tab("character", False))),
+                ("+5", lambda: (app.spawn_clones(5), self.select_tab("character", False))),
+                ("+10", lambda: (app.spawn_clones(10), self.select_tab("character", False))),
+                (t("Xóa hết", "Clear All"), lambda: (app.clear_clones(), self.select_tab("character", False))),
+            ],
+        )
+        self._toggle_row(
+            t("Clone Party (chạm nhau tự cụng ly)", "Clone Party (Auto Cheers on Meet)"),
+            t("Các bản sao đi ngang nhau sẽ cụng ly và nhảy lên vui vẻ", "Clones clink glasses and cheer whenever they cross paths"),
+            lambda: app.clone_party_enabled,
+            lambda v: self._set_var_and_call(app.clone_party_var, v, app.toggle_clone_party),
+        )
+
+        self._section_title(t("Mức năng lượng (Fizz Meter)", "Fizz Meter"))
+        self._toggle_row(
+            t('Hiệu ứng no nước ngọt (Hiện tại: {0}%)', 'Fizz Effects (Current: {0}%)', app.drunk_level),
+            t("Pet rung lắc và chóng mặt khi đầy thanh", "The pet wobbles and gets dizzy when the meter fills up"),
+            lambda: app.drunk_enabled,
+            lambda v: self._set_var_and_call(app.drunk_var, v, app.toggle_drunk_enabled),
+        )
+        self._action_row(
+            t("Điều chỉnh mức năng lượng nhanh", "Quick Fizz Controls"),
+            "",
+            [
+                (t("Mời nước (+25%)", "Soda (+25%)"), lambda: (app.serve_drink(alcohol=True), self.select_tab("character", False))),
+                (t("Uống nước (-25%)", "Water (-25%)"), lambda: (app.serve_drink(alcohol=False), self.select_tab("character", False))),
+                (t("Đặt lại (0%)", "Reset (0%)"), lambda: (app.sober_up(), self.select_tab("character", False))),
+            ],
+        )
+
+        self._section_title(t("Nhắc nghỉ (Pomodoro mini)", "Break Reminder (Mini Pomodoro)"))
+        self._toggle_row(
+            t("Bật nhắc nghỉ ngơi định kỳ", "Enable Periodic Break Reminders"),
+            t("pet sẽ cụng ly và nhắc bạn nghỉ mắt theo chu kỳ", "pet cheers and reminds you to rest your eyes on a timer"),
+            lambda: app.pomodoro_enabled,
+            lambda v: self._set_var_and_call(app.pomo_enabled_var, v, app.toggle_pomodoro),
+        )
+        self._choice_row(
+            t("Chu kỳ nhắc nghỉ", "Reminder Interval"),
+            "",
+            [
+                (t("1p (Test)", "1m (Test)"), 1),
+                (t("15p", "15m"), 15),
+                (t("25p", "25m"), 25),
+                (t("45p", "45m"), 45),
+                (t("60p", "60m"), 60),
+            ],
+            lambda: app.pomodoro_minutes,
+            lambda m: app.set_pomodoro_minutes(int(m)),
+            per_row=5,
+        )
+        self._action_row(
+            t("Thử nhắc nghỉ", "Test Break Reminder"),
+            "",
+            [(t("Nhắc nghỉ ngay!", "Remind Now!"), app.trigger_break_reminder)],
+        )
+
+    def _render_interact_tab(self) -> None:
+        app = self.app
+        t = self._t
+        self._section_title(t("Phản ứng & Lời thoại", "Reactions & Dialogue"))
+        self._toggle_row(
+            t('Phản ứng khi di chuột vào ({0} clip)', 'Hover Reactions ({0} clips)', len(app.hover_catalog)),
+            t("Chuyển sang animation ngẫu nhiên khi trỏ chuột lên pet", "Play a random animation when hovering over pet"),
+            lambda: app.hover_enabled,
+            lambda v: self._set_var_and_call(app.hover_var, v, app.toggle_hover_enabled),
+        )
+        self._toggle_row(
+            t('Phản ứng khi click ({0} clip)', 'Click Reactions ({0} clips)', len(app.click_catalog)),
+            t("Chạy animation khi click vào pet", "Play an animation when clicking the pet"),
+            lambda: app.click_enabled,
+            lambda v: self._set_var_and_call(app.click_var, v, app.toggle_click_enabled),
+        )
+        self._toggle_row(
+            t("Hiện khung thoại khi tương tác", "Show Speech Bubbles"),
+            t("Bong bóng lời thoại kiểu truyện tranh bám theo pet", "Comic-style dialogue bubble following pet"),
+            lambda: app.quotes_enabled,
+            lambda v: self._set_var_and_call(app.quotes_var, v, app.toggle_quotes_enabled),
+        )
+        self._toggle_row(
+            t("Tự hiện Glass Roulette (2 ly) khi hover/click", "Auto-Trigger Glass Roulette on Hover/Click"),
+            t("Thỉnh thoảng rủ bạn chơi trò đoán ly nước", "Occasionally invites you to a 2-glass mystery shot game"),
+            lambda: app.roulette_on_click,
+            lambda v: self._set_var_and_call(app.roulette_on_click_var, v, app.toggle_roulette_on_click),
+        )
+        self._toggle_row(
+            t("Dừng ở frame cuối thay vì lặp lại clip", "Hold Last Frame Instead of Looping"),
+            t("Phát 1 lần rồi giữ frame cuối phần thời gian còn lại (hover, click, idle, DVD, lắc)", "Play each clip once and hold the final frame for the remaining time"),
+            lambda: app.hold_last_frame,
+            lambda v: self._set_var_and_call(app.hold_last_frame_var, v, app.toggle_hold_last_frame),
+        )
+
+        self._section_title(t("Hành vi tự động & Vật lý", "Behaviors & Physics"))
+        self._toggle_row(
+            t("Tự dừng làm trò ngẫu nhiên (Idle)", "Random Idle Animations"),
+            "",
+            lambda: app.idle_enabled,
+            lambda v: self._set_var_and_call(app.idle_var, v, app.toggle_idle_enabled),
+        )
+        self._choice_row(
+            t("Tần suất tự làm trò", "Idle Frequency"),
+            "",
+            [
+                (t("Hay nghịch (4–9s)", "Often (4–9s)"), "often"),
+                (t("Vừa (8–18s)", "Medium (8–18s)"), "medium"),
+                (t("Ít thôi (20–40s)", "Rare (20–40s)"), "rare"),
+            ],
+            lambda: app.idle_freq,
+            lambda k: app.set_idle_range(str(k), {"often": (4.0, 9.0), "medium": (8.0, 18.0), "rare": (20.0, 40.0)}[str(k)]),
+            per_row=3,
+        )
+        self._toggle_row(
+            t("Ném có quán tính & lắc chóng mặt", "Throw Physics & Shake-to-Dizzy"),
+            t("Giữ chuột quăng pet hoặc lắc mạnh cho chóng mặt", "Drag and flick to throw the pet, or shake until dizzy"),
+            lambda: app.physics_throw_enabled,
+            lambda v: self._set_var_and_call(app.throw_var, v, app.toggle_throw_physics),
+        )
+        self._toggle_row(
+            t("Ném đậu lên nóc cửa sổ đang mở", "Throw-to-Perch on Open Windows"),
+            t("Khi ném pet rơi trúng mép trên cửa sổ, pet sẽ tự đáp lên đó", "pet lands cleanly on window titlebars when thrown onto them"),
+            lambda: app.throw_perch_enabled,
+            lambda v: self._set_var_and_call(app.throw_perch_var, v, app.toggle_throw_perch),
+        )
+        self._toggle_row(
+            t("Vỗ đầu (Headpat) thả tim", "Headpat Hearts"),
+            t("Rê chuột qua lại trên đầu pet để thả tim bay và cười khúc khích", "Rub your cursor over the pet's head to spawn hearts and giggles"),
+            lambda: app.headpat_enabled,
+            lambda v: self._set_var_and_call(app.headpat_var, v, app.toggle_headpat),
+        )
+        self._toggle_row(
+            t("Chế độ ngủ gật khi AFK (3 phút)", "AFK Sleepy Mode (3 min)"),
+            t("Tự nhắm mắt & hiện Zzz khi bạn không đụng chuột/phím", "Dozes off with Zzz when you are away"),
+            lambda: app.sleepy_enabled,
+            lambda v: self._set_var_and_call(app.sleepy_var, v, app.toggle_sleepy_mode),
+        )
+        self._action_row(
+            t("Thử chế độ ngủ gật", "Test Sleepy Mode"),
+            "",
+            [
+                (t("Ngủ gật ngay", "Sleep Now"), app.enter_sleep_mode),
+                (t("Đánh thức", "Wake Up"), app.wake_up_from_sleep),
+            ],
+        )
+        self._toggle_row(
+            t("Phản ứng theo app đang mở (Code/Nhạc/Chat/Game)", "App-Aware Reactions (Code/Music/Chat/Game)"),
+            t("pet bình luận khi bạn chuyển sang VS Code, Spotify, Discord...", "pet comments as you switch between coding, music, video, chat, or games"),
+            lambda: app.context_aware_enabled,
+            lambda v: self._set_var_and_call(app.context_var, v, app.toggle_context_aware),
+        )
+        self._toggle_row(
+            t("Đổi clip theo cường độ nhạc đang phát", "Dance to Playing Music"),
+            t("Tự nhảy theo âm lượng nhạc đang phát trên máy", "Automatically switches dance clips based on your music volume"),
+            lambda: app.audio_bounce_enabled,
+            lambda v: self._set_var_and_call(app.audio_bounce_var, v, app.toggle_audio_bounce),
+        )
+        self._toggle_row(
+            t("Combo gõ phím cổ vũ (Typing Cheer)", "Typing Cheer Combo"),
+            t("Nhảy nhịp nhẹ theo tốc độ gõ và cụng ly + tung pháo giấy khi đạt mốc combo (50, 100, 200...)", "Bounces to your typing cadence and celebrates with confetti & cheers at milestones"),
+            lambda: app.typing_cheer_enabled,
+            lambda v: self._set_var_and_call(app.typing_cheer_var, v, app.toggle_typing_cheer),
+        )
+        self._toggle_row(
+            t("Thỉnh thoảng rình bắt trỏ chuột", "Occasional Cursor Ambush"),
+            t("Pet chạy tới bắt và kéo con trỏ chuột của bạn (chiếm chuột thật, nên tắt khi trợ lý đang điều khiển máy)", "The pet grabs and drags your real cursor (keep off while the assistant drives the mouse)"),
+            lambda: app.ambush_enabled,
+            lambda v: self._set_var_and_call(app.ambush_var, v, app.toggle_ambush_enabled),
+        )
+        self._toggle_row(
+            t("Chào theo giờ & nhắc ngủ đêm khuya", "Time-of-Day Greetings & Late-Night Reminder"),
+            "",
+            lambda: app.time_of_day_enabled,
+            lambda v: self._set_var_and_call(app.tod_var, v, app.toggle_tod_enabled),
+        )
+
+        self._section_title(t("Hiệu ứng hình ảnh", "Visual Effects"))
+        self._toggle_row(
+            t("Pháo giấy & Cheers khi đập góc DVD", "Confetti & Cheers on DVD Corner Hit"),
+            "",
+            lambda: app.corner_confetti,
+            lambda v: self._set_var_and_call(app.confetti_var, v, app.toggle_corner_confetti),
+        )
+        self._toggle_row(
+            t("Đổ bóng mềm dưới chân", "Soft Ground Shadow"),
+            "",
+            lambda: app.shadow_enabled,
+            lambda v: self._set_var_and_call(app.shadow_var, v, app.toggle_shadow_enabled),
+        )
+        self._toggle_row(
+            t("Vệt sáng khi quăng & sao xoay khi lắc", "Throw Sparkle Trail & Dizzy Stars"),
+            "",
+            lambda: app.throw_trail_enabled,
+            lambda v: self._set_var_and_call(app.trail_var, v, app.toggle_throw_trail),
+        )
+
+    def _render_audio_tab(self) -> None:
+        app = self.app
+        t = self._t
+        self._section_title(t("Chế độ phát âm thanh", "Audio Playback Mode"))
+        self._choice_row(
+            t("Chế độ âm thanh nhanh", "Quick Audio Mode"),
+            t(
+                "Chọn bình thường, tự dừng khi YouTube/nhạc/game khác đang phát, hoặc tắt tiếng hoàn toàn",
+                "Choose normal playback, auto-pause when another app plays audio, or mute all",
+            ),
+            [
+                (t("🔊 Bình thường", "🔊 Normal"), "normal"),
+                (t("⏸ Dừng khi app khác phát", "⏸ Pause on Other App"), "pause_on_other_app"),
+                (t("🔇 Tắt tiếng (Mute)", "🔇 Mute All"), "mute"),
+            ],
+            lambda: app.audio_mode,
+            lambda v: app.set_audio_mode(str(v)),
+            per_row=3,
+        )
+        self._section_title(t("Âm thanh & Giọng nói", "Audio & Voice"))
+        self._toggle_row(
+            t("Hiệu ứng âm thanh", "Sound Effects"),
+            t("Âm thanh khi click, ném và va chạm", "Sounds on click, throw and bounce"),
+            lambda: app.sfx_enabled,
+            lambda v: self._set_var_and_call(app.sfx_var, v, app.toggle_sfx),
+        )
+        self._toggle_row(
+            t("Phát nhạc nền (BGM loop)", "Background Music (BGM Loop)"),
+            t("Đang chọn: {0}", "Selected: {0}",
+              os.path.basename(app.music_path) if app.music_path else t("Chưa chọn", "None")),
+            lambda: app.music_enabled,
+            lambda v: self._set_var_and_call(app.music_var, v, app.toggle_music),
+        )
+        self._action_row(
+            t("Chọn file nhạc nền bên ngoài", "Choose External BGM File"),
+            t("Hỗ trợ .mp3, .wav, .wma", "Supports .mp3, .wav, .wma"),
+            [(t("Duyệt file...", "Browse..."), lambda: (app.choose_music_file(), self.select_tab("audio", False)))],
+        )
+
+        self._section_title(t("Âm lượng độc lập (0% – 100%)", "Independent Volume (0% – 100%)"))
+        self._slider_row(
+            t("Âm lượng SFX (Hiệu ứng)", "SFX Volume"),
+            t("Chỉnh riêng tiếng va chạm, ly nước, chuông, nút bấm...", "Adjust bonks, glasses, bell, and UI button sounds"),
+            lambda: app.sfx_volume,
+            lambda v: app.set_sfx_volume(v),
+        )
+        self._slider_row(
+            t("Âm lượng BGM (Nhạc nền)", "BGM Volume"),
+            t("Áp dụng trực tiếp khi nhạc nền đang phát", "Applies live while background music is playing"),
+            lambda: app.bgm_volume,
+            lambda v: app.set_bgm_volume(v),
+        )
+
+
+        # Built-in extracted BGM Jukebox!
+        bgms = app.list_bgm_tracks()
+        if bgms:
+            self._section_title(t('Danh sách nhạc nền ({0} bài)', 'BGM Jukebox ({0} tracks)', len(bgms)))
+            ctrl = tk.Frame(
+                self.inner,
+                bg=BG_ROW,
+                padx=10,
+                pady=8,
+                highlightthickness=1,
+                highlightbackground=BORDER_DIM,
+            )
+            ctrl.pack(fill="x", padx=14, pady=(2, 4))
+            cur_name = os.path.splitext(os.path.basename(app.music_path))[0] if app.music_path else "—"
+            tk.Label(
+                ctrl,
+                text=(t("♪ Đang phát: ", "♪ Playing: ") if app.music_enabled else t("Đã chọn: ", "Selected: ")) + cur_name,
+                font=("Segoe UI", 9, "bold"),
+                bg=BG_ROW,
+                fg=TEXT_GOLD if app.music_enabled else TEXT_SUB,
+            ).pack(side="left", padx=(2, 8))
+
+            def _juke(fn: Callable[[], None]) -> None:
+                self._play_ui_click()
+                fn()
+                self.select_tab("audio", play_sound=False)
+
+            play_lbl = t("⏸ Dừng", "⏸ Stop") if app.music_enabled else t("▶ Phát", "▶ Play")
+            for lbl, fn, is_play in [
+                (t("🔀 Ngẫu nhiên", "🔀 Shuffle"), app.shuffle_bgm, False),
+                (t("⏭ Tiếp", "⏭ Next"), app.next_bgm, False),
+                (play_lbl, lambda: self._set_var_and_call(app.music_var, not app.music_enabled, app.toggle_music), True),
+                (t("⏮ Trước", "⏮ Prev"), app.prev_bgm, False),
+            ]:
+                tk.Button(
+                    ctrl,
+                    text=lbl,
+                    font=("Segoe UI", 8, "bold"),
+                    bg=ACCENT if is_play else BG_BTN,
+                    fg="#FFFFFF" if is_play else TEXT_MAIN,
+                    activebackground=ACCENT_HOVER,
+                    activeforeground="#FFFFFF",
+                    relief="flat",
+                    bd=0,
+                    padx=8,
+                    pady=4,
+                    cursor="hand2",
+                    command=lambda f=fn: _juke(f),
+                ).pack(side="right", padx=2)
+
+            grid_wrap = tk.Frame(
+                self.inner,
+                bg=BG_ROW,
+                padx=10,
+                pady=8,
+                highlightthickness=1,
+                highlightbackground="#2C233B",
+            )
+            grid_wrap.pack(fill="x", padx=14, pady=3)
+            cur_norm = os.path.normcase(os.path.abspath(app.music_path)) if app.music_path else ""
+
+            def _play_track(path: str) -> None:
+                self._play_ui_click()
+                app.play_bgm_track(path)
+                self.select_tab("audio", play_sound=False)
+
+            for i, p in enumerate(bgms):
+                name = os.path.splitext(os.path.basename(p))[0]
+                is_cur = app.music_enabled and (os.path.normcase(os.path.abspath(p)) == cur_norm)
+                b = tk.Button(
+                    grid_wrap,
+                    text=("♪ " + name) if is_cur else name,
+                    font=("Segoe UI", 8, "bold" if is_cur else "normal"),
+                    bg=ACCENT if is_cur else BG_BTN,
+                    fg="#FFFFFF" if is_cur else TEXT_MAIN,
+                    activebackground=ACCENT_HOVER,
+                    activeforeground="#FFFFFF",
+                    relief="flat",
+                    bd=0,
+                    padx=6,
+                    pady=4,
+                    cursor="hand2",
+                    command=lambda path=p: _play_track(path),
+                )
+                b.grid(row=i // 4, column=i % 4, sticky="ew", padx=2, pady=2)
+                grid_wrap.columnconfigure(i % 4, weight=1)
+
+    def _render_achievements_tab(self) -> None:
+        app = self.app
+        t = self._t
+        stats = app.stats
+        unlocked = set(app.unlocked_achievements)
+        total_ach = len(stats_ui.ACHIEVEMENTS)
+        done_ach = sum(1 for a in stats_ui.ACHIEVEMENTS if a[0] in unlocked)
+
+        self._section_title(t('Thống kê trọn đời  ({0}/{1} huy hiệu)', 'Lifetime Stats  ({0}/{1} badges)', done_ach, total_ach))
+        grid = tk.Frame(self.inner, bg=BG_PANEL)
+        grid.pack(fill="x", padx=14, pady=(2, 6))
+        stat_cards = [
+            (t("Quăng bay", "Throws"), stats.get("throws", 0)),
+            (t("Lần lắc", "Shakes"), stats.get("shakes", 0)),
+            (t("Thắng Roulette", "Roulette Wins"), stats.get("roulette_wins", 0)),
+            (t("Kỷ lục chuỗi", "Best Streak"), app.roulette_best),
+            (t("Đập góc DVD", "DVD Corners"), stats.get("dvd_corners", 0)),
+            ("Pomodoro", stats.get("pomo_done", 0)),
+            (t("Mời nước", "Drinks Served"), stats.get("drinks_served", 0)),
+            (t("Chọc / Click", "Clicks"), stats.get("clicks", 0)),
+        ]
+        for idx, (lbl, val) in enumerate(stat_cards):
+            r, c = divmod(idx, 4)
+            card = tk.Frame(
+                grid,
+                bg=BG_ROW,
+                padx=8,
+                pady=8,
+                highlightthickness=1,
+                highlightbackground=BORDER_DIM,
+            )
+            card.grid(row=r, column=c, padx=3, pady=3, sticky="nsew")
+            grid.columnconfigure(c, weight=1)
+            tk.Label(
+                card, text=str(val), font=("Georgia", 13, "bold"), fg=TEXT_GOLD, bg=BG_ROW
+            ).pack()
+            tk.Label(
+                card, text=lbl, font=("Segoe UI", 8), fg=TEXT_SUB, bg=BG_ROW
+            ).pack()
+
+        self._section_title(t("Danh sách thành tựu", "Achievements"))
+        for aid, icon, title_vi, title_en, desc_vi, desc_en, key, target in stats_ui.ACHIEVEMENTS:
+            title, desc = t(title_vi, title_en), t(desc_vi, desc_en)
+            is_done = aid in unlocked
+            cur = min(target, stats.get(key, 0))
+            row_bg = "#241930" if is_done else BG_ROW
+            border = BORDER_BRIGHT if is_done else "#2C233B"
+            row = tk.Frame(
+                self.inner,
+                bg=row_bg,
+                padx=12,
+                pady=7,
+                highlightthickness=1,
+                highlightbackground=border,
+            )
+            row.pack(fill="x", padx=14, pady=2)
+
+            tk.Label(
+                row,
+                text=icon if is_done else "🔒",
+                font=("Segoe UI Emoji", 12),
+                bg=row_bg,
+                fg=TEXT_GOLD if is_done else OFF_FG,
+                width=3,
+            ).pack(side="left")
+
+            mid = tk.Frame(row, bg=row_bg)
+            mid.pack(side="left", fill="x", expand=True, padx=(4, 8))
+            tk.Label(
+                mid,
+                text=title,
+                font=("Segoe UI", 9, "bold"),
+                bg=row_bg,
+                fg=TEXT_MAIN if is_done else TEXT_SUB,
+            ).pack(anchor="w")
+            tk.Label(
+                mid,
+                text=desc,
+                font=("Segoe UI", 8),
+                bg=row_bg,
+                fg=TEXT_SUB if is_done else OFF_FG,
+            ).pack(anchor="w")
+
+            badge_txt = t("✦ ĐÃ MỞ", "✦ UNLOCKED") if is_done else f"{cur}/{target}"
+            tk.Label(
+                row,
+                text=badge_txt,
+                font=("Segoe UI", 8, "bold"),
+                bg=ACCENT if is_done else OFF_BG,
+                fg="#FFFFFF" if is_done else OFF_FG,
+                padx=8,
+                pady=3,
+            ).pack(side="right")
+
+    def _render_system_tab(self) -> None:
+        app = self.app
+        t = self._t
+        self._section_title(t("Hệ thống & Tiện ích", "System & Utilities"))
+        self._toggle_row(
+            t("Xuyên chuột (Click-through)", "Click-Through (Ghost Mode)"),
+            t("Click chuột xuyên qua pet (tắt bằng Ctrl+Alt+R hoặc icon Tray)", "Clicks pass right through pet (toggle with Ctrl+Alt+R or Tray icon)"),
+            lambda: app.click_through,
+            lambda v: self._set_var_and_call(
+                app.click_through_var, v, lambda: app.toggle_click_through(notify_tray=True)
+            ),
+        )
+        self._toggle_row(
+            t("Tự ẩn khi xem full màn hình / chơi game", "Auto-Hide for Fullscreen Apps & Games"),
+            t("Tự động ẩn pet khi có ứng dụng fullscreen", "Automatically hides pet during fullscreen videos or games"),
+            lambda: app.auto_hide_fullscreen,
+            lambda v: self._set_var_and_call(app.autohide_var, v, app.toggle_auto_hide_fullscreen),
+        )
+        self._toggle_row(
+            t("Phím tắt toàn cục", "Global Hotkeys"),
+            t(
+                "Ctrl+Alt+R (xuyên chuột) • Ctrl+Alt+H (ẩn/hiện) • Ctrl+Alt+P (dừng) • Ctrl+Alt+D (thả ly)",
+                "Ctrl+Alt+R (click-through) • Ctrl+Alt+H (hide/show) • Ctrl+Alt+P (pause) • Ctrl+Alt+D (drop glass)",
+            ),
+            lambda: app.global_hotkeys_enabled,
+            lambda v: self._set_var_and_call(app.hotkeys_var, v, app.toggle_global_hotkeys),
+        )
+        self._toggle_row(
+            t("Tự khởi động cùng Windows", "Start with Windows"),
+            t("Tự mở Jarvis Pet mỗi khi đăng nhập Windows", "Launch Jarvis Pet automatically when signing into Windows"),
+            lambda: win_utils.is_autostart_enabled(),
+            lambda v: self._set_var_and_call(app.autostart_var, v, app.toggle_autostart),
+        )
+        self._toggle_row(
+            t("Tự xóa nền ảnh (lọc màu theo góc ảnh)", "Auto-Remove Sprite Background"),
+            t("Chỉ bật khi bạn tự chọn ảnh PNG/GIF chưa tách nền", "Enable only for custom PNG/GIF sprites with solid backgrounds"),
+            lambda: app.remove_bg,
+            lambda v: self._set_var_and_call(app.remove_bg_var, v, app.toggle_remove_bg),
+        )
+
+        self._section_title(t("Dữ liệu & Khôi phục", "Data & Reset"))
+        self._action_row(
+            t("Khôi phục cài đặt mặc định", "Reset to Default Settings"),
+            t("Đặt lại toàn bộ tùy chọn về cấu hình ban đầu", "Restore all options back to their initial defaults"),
+            [(t("Khôi phục mặc định", "Reset Defaults"), self._reset_defaults)],
+        )
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        if self._refresh_job:
+            try:
+                self.win.after_cancel(self._refresh_job)
+            except Exception:
+                pass
+            self._refresh_job = None
+        try:
+            self.win.destroy()
+        except Exception:
+            pass
+        if self.on_close_cb:
+            self.on_close_cb()

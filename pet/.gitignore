@@ -1,0 +1,16 @@
+# Python & PyInstaller build artifacts
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.spec
+
+# Per-machine runtime config & extracted/generated audio (~470 MB)
+config.json
+audio/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jarvis-hub"
+version = "0.1.0"
+description = "Lớp nối của Jarvis One: gateway AI, nhiều con trỏ chạy nền, macro, đa ngôn ngữ"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = ["openskydive", "comtypes>=1.4.11; sys_platform == 'win32'"]
+
+[project.scripts]
+jarvis-hub = "jarvis_hub.__main__:entry"
+
+[tool.setuptools.packages.find]
+include = ["jarvis_hub*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["desktop: cần màn hình Windows thật, mở cửa sổ thử của chính bộ test"]
+
+[tool.ruff]
+line-length = 125
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "PLE"]
+ignore = ["B905", "E741"]

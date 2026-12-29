@@ -1,0 +1,246 @@
+{
+ "click": [
+  {
+   "vi": "Mình đây! Cần giúp gì không?",
+   "en": "I'm here! Need a hand?",
+   "ja": "はい！お手伝いしましょうか？",
+   "ko": "여기 있어요! 도와드릴까요?",
+   "zh": "我在呢！需要帮忙吗？",
+   "fr": "Je suis là ! Besoin d'aide ?",
+   "es": "¡Aquí estoy! ¿Te ayudo?",
+   "de": "Ich bin da! Kann ich helfen?"
+  },
+  {
+   "vi": "Cứ giao việc, mình lo.",
+   "en": "Hand me a task, I've got it.",
+   "ja": "仕事は任せてください。",
+   "ko": "일을 맡겨 주세요.",
+   "zh": "把任务交给我吧。",
+   "fr": "Confie-moi une tâche.",
+   "es": "Dame una tarea, yo me encargo.",
+   "de": "Gib mir eine Aufgabe."
+  },
+  {
+   "vi": "Hôm nay bạn làm tốt lắm.",
+   "en": "You're doing great today.",
+   "ja": "今日もいい調子ですね。",
+   "ko": "오늘도 잘하고 있어요.",
+   "zh": "你今天做得很棒。",
+   "fr": "Tu assures aujourd'hui.",
+   "es": "Hoy lo estás haciendo genial.",
+   "de": "Du machst das heute super."
+  }
+ ],
+ "corner": [
+  {
+   "vi": "Trúng góc rồi!",
+   "en": "Perfect corner!",
+   "ja": "角にぴったり！",
+   "ko": "모서리 명중!",
+   "zh": "正中角落！",
+   "fr": "Pile dans le coin !",
+   "es": "¡Justo en la esquina!",
+   "de": "Voll in die Ecke!"
+  },
+  {
+   "vi": "Hoan hô!",
+   "en": "Hooray!",
+   "ja": "やったー！",
+   "ko": "만세!",
+   "zh": "太好了！",
+   "fr": "Hourra !",
+   "es": "¡Bravo!",
+   "de": "Hurra!"
+  }
+ ],
+ "win": [
+  {
+   "vi": "Bạn thắng rồi, giỏi quá!",
+   "en": "You win, nicely done!",
+   "ja": "あなたの勝ちです！",
+   "ko": "당신이 이겼어요!",
+   "zh": "你赢了，真棒！",
+   "fr": "Gagné, bravo !",
+   "es": "¡Ganaste, muy bien!",
+   "de": "Gewonnen, stark!"
+  }
+ ],
+ "lose": [
+  {
+   "vi": "Không sao, thử lại nhé.",
+   "en": "No worries, try again.",
+   "ja": "大丈夫、もう一度！",
+   "ko": "괜찮아요, 다시 해요.",
+   "zh": "没关系，再来一次。",
+   "fr": "Pas grave, réessaie.",
+   "es": "No pasa nada, otra vez.",
+   "de": "Macht nichts, nochmal."
+  }
+ ],
+ "break": [
+  {
+   "vi": "Nghỉ mắt một chút nhé.",
+   "en": "Time to rest your eyes.",
+   "ja": "少し目を休めましょう。",
+   "ko": "잠깐 눈을 쉬어요.",
+   "zh": "让眼睛休息一下吧。",
+   "fr": "Repose un peu tes yeux.",
+   "es": "Descansa un poco la vista.",
+   "de": "Gönn deinen Augen eine Pause."
+  },
+  {
+   "vi": "Đứng dậy vươn vai nào.",
+   "en": "Stand up and stretch.",
+   "ja": "立ってストレッチしましょう。",
+   "ko": "일어나서 스트레칭해요.",
+   "zh": "起来伸个懒腰吧。",
+   "fr": "Lève-toi et étire-toi.",
+   "es": "Levántate y estírate.",
+   "de": "Steh auf und streck dich."
+  }
+ ],
+ "ctx_coding": [
+  {
+   "vi": "Code vui nhé, mình canh cho.",
+   "en": "Happy coding, I'm on watch.",
+   "ja": "コーディング、頑張って！",
+   "ko": "즐거운 코딩 되세요!",
+   "zh": "写代码愉快！",
+   "fr": "Bon code !",
+   "es": "¡Feliz programación!",
+   "de": "Frohes Coden!"
+  }
+ ],
+ "ctx_music": [
+  {
+   "vi": "Nhạc hay đấy!",
+   "en": "Nice tune!",
+   "ja": "いい曲ですね！",
+   "ko": "노래 좋네요!",
+   "zh": "这歌不错！",
+   "fr": "Jolie musique !",
+   "es": "¡Buena canción!",
+   "de": "Schöner Song!"
+  }
+ ],
+ "ctx_video": [
+  {
+   "vi": "Xem vui vẻ nhé.",
+   "en": "Enjoy the show.",
+   "ja": "ごゆっくりご覧ください。",
+   "ko": "즐겁게 보세요.",
+   "zh": "观看愉快。",
+   "fr": "Bon visionnage.",
+   "es": "Que disfrutes.",
+   "de": "Viel Spaß beim Schauen."
+  }
+ ],
+ "ctx_chat": [
+  {
+   "vi": "Gửi lời chào giúp mình nhé.",
+   "en": "Say hi for me.",
+   "ja": "よろしくお伝えください。",
+   "ko": "안부 전해 주세요.",
+   "zh": "替我问个好。",
+   "fr": "Passe le bonjour.",
+   "es": "Saluda de mi parte.",
+   "de": "Grüß schön von mir."
+  }
+ ],
+ "ctx_gaming": [
+  {
+   "vi": "Chúc bạn chơi vui!",
+   "en": "Good luck, have fun!",
+   "ja": "楽しんでね！",
+   "ko": "즐거운 게임 되세요!",
+   "zh": "祝你玩得开心！",
+   "fr": "Bonne partie !",
+   "es": "¡Suerte y diviértete!",
+   "de": "Viel Spaß beim Spielen!"
+  }
+ ],
+ "tod_morning": [
+  {
+   "vi": "Chào buổi sáng!",
+   "en": "Good morning!",
+   "ja": "おはようございます！",
+   "ko": "좋은 아침이에요!",
+   "zh": "早上好！",
+   "fr": "Bonjour !",
+   "es": "¡Buenos días!",
+   "de": "Guten Morgen!"
+  }
+ ],
+ "tod_noon": [
+  {
+   "vi": "Đến giờ ăn trưa rồi.",
+   "en": "It's lunch time.",
+   "ja": "お昼の時間ですよ。",
+   "ko": "점심시간이에요.",
+   "zh": "该吃午饭了。",
+   "fr": "C'est l'heure du déjeuner.",
+   "es": "Es hora de comer.",
+   "de": "Zeit fürs Mittagessen."
+  }
+ ],
+ "tod_evening": [
+  {
+   "vi": "Chào buổi tối, hôm nay thế nào?",
+   "en": "Good evening, how was your day?",
+   "ja": "こんばんは、今日はどうでした？",
+   "ko": "좋은 저녁, 오늘 어땠어요?",
+   "zh": "晚上好，今天过得怎样？",
+   "fr": "Bonsoir, ta journée ?",
+   "es": "Buenas noches, ¿qué tal el día?",
+   "de": "Guten Abend, wie war dein Tag?"
+  }
+ ],
+ "tod_late_night": [
+  {
+   "vi": "Khuya rồi, đi ngủ sớm nhé.",
+   "en": "It's late, get some sleep.",
+   "ja": "もう遅いので寝ましょう。",
+   "ko": "늦었어요, 이제 주무세요.",
+   "zh": "很晚了，早点睡吧。",
+   "fr": "Il est tard, va dormir.",
+   "es": "Es tarde, ve a dormir.",
+   "de": "Es ist spät, geh schlafen."
+  }
+ ],
+ "ambush": [
+  {
+   "vi": "Bắt được con trỏ rồi!",
+   "en": "Gotcha, cursor!",
+   "ja": "カーソル捕まえた！",
+   "ko": "커서 잡았다!",
+   "zh": "抓到光标啦！",
+   "fr": "Je tiens le curseur !",
+   "es": "¡Te pillé, cursor!",
+   "de": "Cursor erwischt!"
+  }
+ ],
+ "drink_drop": [
+  {
+   "vi": "Mát quá, cảm ơn nhé!",
+   "en": "Refreshing, thank you!",
+   "ja": "さっぱり、ありがとう！",
+   "ko": "시원해요, 고마워요!",
+   "zh": "真解渴，谢谢！",
+   "fr": "Rafraîchissant, merci !",
+   "es": "¡Qué refrescante, gracias!",
+   "de": "Erfrischend, danke!"
+  }
+ ],
+ "bye": [
+  {
+   "vi": "Hẹn gặp lại nhé!",
+   "en": "See you soon!",
+   "ja": "またね！",
+   "ko": "또 만나요!",
+   "zh": "回头见！",
+   "fr": "À bientôt !",
+   "es": "¡Hasta pronto!",
+   "de": "Bis bald!"
+  }
+ ]
+}

@@ -1,0 +1,29 @@
+{
+  "id": "boo",
+  "name": "Boo",
+  "author": "Jarvis Pet",
+  "license": "MIT",
+  "main": "main.webp",
+  "clips": {
+    "hover": [
+      "idle.webp"
+    ],
+    "click": [
+      "click.webp",
+      "happy.webp"
+    ],
+    "idle": [
+      "idle.webp",
+      "happy.webp"
+    ],
+    "sleep": "sleep.webp",
+    "cheers": "happy.webp",
+    "states": {
+      "thinking": "thinking.webp",
+      "working": "working.webp",
+      "listening": "listening.webp",
+      "error": "error.webp",
+      "done": "happy.webp"
+    }
+  }
+}

@@ -37,7 +37,7 @@ const normalize = (text) => text.replace(/\s+/g, " ").trim();
 const known = new Map(Object.entries(en).map(([key, value]) => [normalize(key), value]));
 for (const [source, value] of core) known.set(normalize(source), value);
 let runtime = 0;
-for (const file of ["main.ts", "integrations.ts"]) {
+for (const file of ["main.ts", "integrations.ts", "files.ts"]) {
   for (const found of collect(join(root, "src", file))) {
     if (DATA.has(found.key) || found.compared) continue;
     runtime += 1;

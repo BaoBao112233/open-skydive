@@ -13,3 +13,8 @@ Mã được chép tại các commit trên rồi sửa tiếp. Lịch sử đầ
 
 Hình, âm thanh và lời thoại nhân vật trong `femme-roomba-pet` là tài sản của trò chơi bên thứ ba, không
 thuộc giấy phép MIT của mã. Chúng không có trong repo này. Skin, icon và lời thoại ở đây là bản vẽ và viết mới.
+
+## Thư viện đọc tệp trong app
+
+`pdfjs-dist` (Apache-2.0) và `fflate` (MIT) được cài qua npm. Giấy phép của các thành phần kèm theo pdf.js
+nằm trong thư mục `pdfjs/` của bản build.

@@ -37,7 +37,7 @@ from . import store, toolproto
 DEFAULT_PORT = 8799
 MAX_BODY = 32 * 1024 * 1024
 MAX_IMAGE = 12 * 1024 * 1024
-KEEP_IMAGES = 2  # ảnh cũ hơn là phần tốn token nhất mà ít giá trị nhất
+KEEP_IMAGES = 2  # số tin nhắn có ảnh được giữ; ảnh cũ hơn là phần tốn token nhất mà ít giá trị nhất
 
 # Đường dẫn chat/completions chuẩn OpenAI, tính từ base_url của brain.
 CHAT_PATH = {"gemini": "/openai/chat/completions"}
@@ -93,19 +93,15 @@ def _is_image(part: Any) -> bool:
 
 
 def drop_old_images(messages: list[dict]) -> list[dict]:
-    """Chỉ giữ KEEP_IMAGES ảnh mới nhất; ảnh cũ thành một dòng chú thích."""
+    """Giữ ảnh của KEEP_IMAGES tin nhắn mới nhất, vì một tin nhắn có thể kèm nhiều ảnh; ảnh cũ thành chú thích."""
     left, out = KEEP_IMAGES, []
     for m in reversed(messages):
         content = m.get("content")
         if isinstance(content, list) and any(map(_is_image, content)):
-            parts = []
-            for part in reversed(content):
-                if _is_image(part):
-                    left -= 1
-                    if left < 0:
-                        part = {"type": "text", "text": "[ảnh cũ đã lược]"}
-                parts.append(part)
-            m = {**m, "content": parts[::-1]}
+            left -= 1
+            if left < 0:
+                old = {"type": "text", "text": "[ảnh cũ đã lược]"}
+                m = {**m, "content": [old if _is_image(part) else part for part in content]}
         out.append(m)
     return out[::-1]
 

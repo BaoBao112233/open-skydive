@@ -105,6 +105,12 @@ def test_only_new_images_are_kept():
     assert [m["content"][0]["type"] for m in out] == ["text", "text", "image_url", "image_url"]
 
 
+def test_all_images_of_one_message_are_kept():
+    img = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}
+    out = drop_old_images([{"role": "user", "content": [img] * 6}, {"role": "user", "content": [img]}])
+    assert [len([p for p in m["content"] if p["type"] == "image_url"]) for m in out] == [6, 1]
+
+
 def test_plan_history_is_flattened():
     msgs, frames = to_plan_messages(
         [

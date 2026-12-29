@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./style.css";
 import { initI18n, t } from "./i18n";
+import { type Attachment, MAX_FILES, MAX_IMAGES, MAX_TEXT, MAX_TEXT_LOCAL, readAttachment } from "./files";
 import { initIntegrations } from "./integrations";
 
 interface VoiceSettings {
@@ -152,37 +153,6 @@ type ChatEvent =
 interface ChatMessage { role: string; content: string | null; _jarvis_steps?: ToolStepPayload[] }
 interface SessionView { active: number; sessions: { id: number; title: string }[]; messages: ChatMessage[] }
 type SessionEdit = { type: "create" } | { type: "open" | "delete"; id: number } | { type: "rename"; id: number; title: string };
-interface AttachedImage { name: string; url: string }
-
-const IMAGE_EDGE = 1280;
-
-function readDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
-/** Thu nhỏ và đổi sang JPEG: đủ rõ để đọc chữ mà tốn ít token, và mọi nhà cung cấp đều nhận. */
-async function shrinkImage(url: string): Promise<string> {
-  const image = new Image();
-  image.src = url;
-  await image.decode();
-  const scale = Math.min(1, IMAGE_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("canvas");
-  context.fillStyle = "#fff"; // JPEG không có nền trong suốt
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.imageSmoothingQuality = "high";
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.9);
-}
-
 interface Turn { workspace: number; session: number; history: ChatMessage[]; prompt: string; text: string; status: string; steps: ToolStepPayload[] }
 interface WorkspaceConfig {
   model: string; reasoning_effort: string; persona_preset: string; tools: string[]; apps: Record<string, string>; rules: string;
@@ -324,8 +294,9 @@ async function bootMainApp() {
   let navigation: Promise<void> | undefined;
   let settingsBusy = false;
   let workspace: WorkspaceView;
-  let attachment: string | undefined;
-  let attachedImage: AttachedImage | undefined;
+  let attachments: Attachment[] = [];
+  let attachmentRound = 0; // tăng mỗi lần xóa hết, để bỏ tệp đọc xong muộn
+  let reading: Promise<void> | undefined;
   let workspaceRefresh = false;
   let voicePhase = "idle";
   let editingMcpId: string | null = null;
@@ -2249,41 +2220,82 @@ async function bootMainApp() {
     }
   }
 
-  function setAttachment(path?: string, image?: AttachedImage) {
-    attachment = path;
-    attachedImage = image;
-    const button = el("clear-attachment");
-    button.hidden = !path && !image;
-    button.textContent = image ? t("Bỏ ảnh {0}", [image.name])
-      : path ? t("Bỏ tệp {0}", [path.split(/[\\/]/).pop()]) : "";
-    button.title = path ?? image?.name ?? "";
-    const preview = el<HTMLImageElement>("attachment-preview");
-    preview.hidden = !image;
-    if (image) preview.src = image.url;
-    else preview.removeAttribute("src");
+  function setAttachments(next: Attachment[] = []) {
+    if (!next.length) attachmentRound += 1;
+    attachments = next;
+    const list = el("attachments");
+    list.hidden = !next.length;
+    list.replaceChildren(...next.map((file) => {
+      const item = document.createElement("li");
+      if (file.images.length) {
+        const thumb = document.createElement("img");
+        thumb.src = file.images[0];
+        thumb.alt = "";
+        item.append(thumb);
+      } else {
+        const icon = document.createElement("span");
+        icon.className = "icon";
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = "\uE8A5";
+        item.append(icon);
+      }
+      const info = document.createElement("div");
+      info.className = "attachment-info";
+      const name = document.createElement("span");
+      name.dataset.noI18n = "";
+      name.textContent = file.name;
+      name.title = file.name;
+      info.append(name);
+      if (file.note) {
+        const note = document.createElement("small");
+        note.textContent = file.note;
+        info.append(note);
+      }
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.title = t("Bỏ tệp {0}", [file.name]);
+      remove.setAttribute("aria-label", remove.title);
+      remove.onclick = () => setAttachments(attachments.filter((other) => other !== file));
+      item.append(info, remove);
+      return item;
+    }));
   }
 
-  /** Đính kèm ảnh vào cuộc trò chuyện đang mở, trừ khi người dùng đã chuyển sang chỗ khác. */
-  async function attachImage(name: string, url: string | Promise<string>) {
-    const workspaceId = workspace.active;
-    const sessionId = view.active;
-    const here = () => workspace.active === workspaceId && view.active === sessionId;
-    try {
-      const image = { name, url: await shrinkImage(await url) };
-      if (!here()) return;
-      setAttachment(undefined, image);
-      el("chat-status").textContent = "";
+  /** Đọc lần lượt các tệp rồi gắn vào cuộc trò chuyện đang mở. Tệp lỗi được báo tên, tệp khác vẫn vào. */
+  function addFiles(files: File[]) {
+    if (!files.length || navigation || settingsBusy || !view) return;
+    const round = attachmentRound;
+    const status = el("chat-status");
+    const run = async () => {
+      const problems: string[] = [];
+      for (const file of files) {
+        if (round !== attachmentRound) return;
+        if (attachments.length >= MAX_FILES) {
+          problems.push(t("Mỗi tin nhắn đính kèm được tối đa {0} tệp.", [MAX_FILES]));
+          break;
+        }
+        if (!turn) status.textContent = t("Đang đọc {0}…", [file.name]);
+        const used = (count: (item: Attachment) => number) => attachments.reduce((sum, item) => sum + count(item), 0);
+        const limit = snapshot?.settings.local_only ? MAX_TEXT_LOCAL : MAX_TEXT;
+        try {
+          const added = await readAttachment(file, {
+            text: limit - used((item) => item.text?.length ?? 0),
+            images: MAX_IMAGES - used((item) => item.images.length),
+          });
+          if (round !== attachmentRound) return;
+          setAttachments([...attachments, added]);
+        } catch (error) {
+          problems.push(`${file.name}: ${String(error)}`);
+        }
+      }
+      if (round === attachmentRound && (problems.length || !turn)) status.textContent = problems.join(" ");
       prompt.focus();
-    } catch {
-      if (here()) el("chat-status").textContent = t("Không mở được ảnh này.");
-    }
-  }
-
-  function takeImageFile(files?: FileList | null): boolean {
-    const file = Array.from(files ?? []).find((f) => f.type.startsWith("image/"));
-    if (!file || navigation || settingsBusy || !view) return false;
-    void attachImage(file.name, readDataUrl(file));
-    return true;
+    };
+    const mine: Promise<void> = (reading ?? Promise.resolve()).then(run).finally(() => {
+      if (reading === mine) reading = undefined;
+    });
+    reading = mine;
   }
 
   function renderResources() {
@@ -2340,7 +2352,7 @@ async function bootMainApp() {
   function showWorkspace(data: WorkspaceView) {
     if (workspace?.active !== data.active) {
       prompt.value = "";
-      setAttachment();
+      setAttachments();
       input("app-name").value = "";
       el("workspace-status").textContent = "";
       sessionDialog.close();
@@ -2431,7 +2443,7 @@ async function bootMainApp() {
 
   function showSession(data: SessionView) {
     const switched = view && view.active !== data.active;
-    if (switched) { prompt.value = ""; setAttachment(); }
+    if (switched) { prompt.value = ""; setAttachments(); }
     view = data;
     hideSessionContextMenu();
     el("chat-title").textContent = data.sessions.find(({ id }) => id === data.active)!.title.normalize("NFC");
@@ -2523,7 +2535,7 @@ async function bootMainApp() {
       const config = await invoke<WorkspaceConfig | null>("edit_workspace_resource", { workspaceId: workspace.active, edit });
       if (!config) return "";
       workspace.config = config;
-      if (edit.type === "revoke_folder") setAttachment();
+      if (edit.type === "revoke_folder") setAttachments();
       renderResources();
       return t("Đã cập nhật workspace.");
     }, "workspace-status");
@@ -2913,7 +2925,11 @@ async function bootMainApp() {
 
   async function send(event: Event) {
     event.preventDefault();
-    const text = prompt.value.trim() || (attachedImage ? t("Hãy phân tích ảnh này.") : "");
+    if (reading) {
+      el("chat-status").textContent = t("Đang đọc tệp, bạn chờ một chút rồi gửi lại.");
+      return;
+    }
+    const text = prompt.value.trim() || (attachments.length ? t("Hãy phân tích các tệp đính kèm.") : "");
     if (!text || turn || navigation || settingsBusy || !snapshot || !view) return;
     updateChatMcpSuggestion(text);
     if (!snapshot.settings.local_only && (!snapshot.has_key || !workspace.config.model)) {
@@ -2932,10 +2948,9 @@ async function bootMainApp() {
       status: t("Đang chờ phản hồi…"),
       steps: [],
     };
-    const documentPath = attachment;
-    const image = attachedImage;
+    const files = attachments;
     const showingTurn = () => workspace.active === current.workspace && view.active === current.session;
-    setAttachment();
+    setAttachments();
     turn = current;
     busy();
     prompt.value = "";
@@ -2971,11 +2986,11 @@ async function bootMainApp() {
       if (showingTurn()) status.textContent = current.status;
     };
     try {
-      await invoke("send_message", { workspaceId: current.workspace, sessionId: current.session, prompt: text, attachment: documentPath, image: image?.url, events });
+      await invoke("send_message", { workspaceId: current.workspace, sessionId: current.session, prompt: text, files: files.map(({ name, text: content, images }) => ({ name, text: content, images })), events });
       result = provider;
     } catch (error) {
       result = String(error);
-      if (image && showingTurn() && !attachment && !attachedImage) setAttachment(undefined, image);
+      if (files.length && showingTurn() && !attachments.length) setAttachments(files);
     } finally {
       await navigation;
       turn = undefined;
@@ -3703,19 +3718,11 @@ async function bootMainApp() {
   el("grant-folder").onclick = () => editResource({ type: "grant_folder" });
   el("import-skill").onclick = () => editResource({ type: "import_skill" });
   el("install-default-skills").onclick = () => editResource({ type: "install_default_skills" });
-  el("clear-attachment").onclick = () => setAttachment();
-  el("attach").onclick = async () => {
-    if (navigation || settingsBusy) return;
-    const workspaceId = workspace.active;
-    const sessionId = view.active;
-    try {
-      const picked = await invoke<{ path?: string; name?: string; image?: string } | null>("pick_document", { workspaceId });
-      if (!picked || workspace.active !== workspaceId || view.active !== sessionId) return;
-      if (picked.image) await attachImage(picked.name ?? "", picked.image);
-      else setAttachment(picked.path);
-    } catch (error) {
-      if (workspace.active === workspaceId && view.active === sessionId) el("chat-status").textContent = String(error);
-    }
+  el("attach").onclick = () => el<HTMLInputElement>("attach-input").click();
+  el<HTMLInputElement>("attach-input").onchange = (event) => {
+    const field = event.currentTarget as HTMLInputElement;
+    addFiles(Array.from(field.files ?? []));
+    field.value = ""; // để chọn lại đúng tệp vừa bỏ
   };
 
   select("quick-persona").onchange = () => {
@@ -3854,14 +3861,16 @@ async function bootMainApp() {
   prompt.addEventListener("paste", (event) => {
     // Ô Excel và chữ từ web được chép kèm cả ảnh; khi đó người dùng muốn dán chữ.
     if (event.clipboardData?.getData("text/plain")) return;
-    if (takeImageFile(event.clipboardData?.files)) event.preventDefault();
+    const files = Array.from(event.clipboardData?.files ?? []);
+    if (files.length) event.preventDefault();
+    addFiles(files);
   });
   // Luôn chặn mặc định, nếu không webview sẽ mở tệp được thả đè lên app.
   window.addEventListener("dragover", (event) => event.preventDefault());
   window.addEventListener("drop", (event) => {
     if (!event.dataTransfer?.files.length) return;
     event.preventDefault();
-    if (!takeImageFile(event.dataTransfer.files)) el("chat-status").textContent = t("Chỉ kéo thả được ảnh. Tệp văn bản hãy dùng nút đính kèm.");
+    addFiles(Array.from(event.dataTransfer.files));
   });
   document.querySelectorAll<HTMLButtonElement>(".welcome-card").forEach((btn) => {
     btn.onclick = () => {

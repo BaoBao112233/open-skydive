@@ -88,7 +88,7 @@ Token là số hub gửi đi; công cụ của gói đăng ký có thể cộng 
 claude mcp add jarvis -- "$PWD\.venv\Scripts\python.exe" -m jarvis_hub mcp
 ```
 
-Có 5 công cụ: `windows`, `look`, `run_parallel`, `stop`, `pet`.
+Có 6 công cụ: `windows`, `look`, `read` (đọc trọn trang kèm link), `run_parallel`, `stop`, `pet`.
 
 ## Pet
 

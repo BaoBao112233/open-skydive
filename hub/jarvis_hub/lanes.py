@@ -203,6 +203,17 @@ class Engine:
         with ThreadPoolExecutor(1) as pool:
             return pool.submit(read).result(20)
 
+    def read(self, window: str | int, limit: int = 60_000) -> str:
+        """Chữ và liên kết của cả trang trong một cửa sổ, không cuộn và không chụp ảnh."""
+        target = win.find_window(window)
+
+        def work() -> str:
+            uia.initialize()
+            return uia.Tree(target.hwnd).read(limit)
+
+        with ThreadPoolExecutor(1) as pool:
+            return pool.submit(work).result(30)
+
     @staticmethod
     def _lines(tree: uia.Tree) -> list[str]:
         return [_line(n, el) for n, el in list(tree.elements.items())[:PROMPT_ELEMENTS]]

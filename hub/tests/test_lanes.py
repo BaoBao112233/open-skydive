@@ -63,6 +63,11 @@ def test_typing_follows_the_field_the_lane_clicked(engine, forms):
     assert r.ok and any("xyz" in c for c in r.changes), r
 
 
+def test_read_returns_text_but_no_password(engine, forms):
+    text = engine().read(forms[0])
+    assert "lưu" in text and "bi-mat" not in text
+
+
 def test_risky_button_asks_and_no_means_no(engine, forms):
     e = engine(answer=False)
     r = e.run([Task("bấm nút Xóa", forms[0])])[0]

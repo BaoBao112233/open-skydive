@@ -24,6 +24,7 @@ _ROLES = {
 ACTIONABLE = set(_ROLES.values()) - {"Text"}
 _NAME, _TYPE, _ID, _RECT, _ENABLED, _PASSWORD, _HWND = 30005, 30003, 30011, 30001, 30010, 30019, 30020
 _INVOKE, _VALUE, _TOGGLE, _SELECT, _EXPAND = 10000, 10002, 10015, 10010, 10005
+_VALUE_TEXT = 30045
 MAX_ELEMENTS = 150
 
 
@@ -79,8 +80,11 @@ class Tree:
             raise LaneError("ứng dụng không trả lời UI Automation") from exc
         rows, seen = [], {}
         for i in range(found.Length):
-            raw = found.GetElement(i)
-            role = _ROLES.get(raw.CachedControlType)
+            try:
+                raw = found.GetElement(i)
+                role = _ROLES.get(raw.CachedControlType)
+            except comtypes.COMError:  # trang đang tải: phần tử vừa biến mất
+                continue
             if role is None:
                 continue
             r = raw.CachedBoundingRectangle
@@ -116,6 +120,47 @@ class Tree:
             n = self._ids.setdefault(key, len(self._ids) + 1)
             self.elements[n], self._raw[n] = el, raw
         return self.elements
+
+    def read(self, limit: int = 60_000) -> str:
+        """Chữ của cả trang theo thứ tự đọc, kể cả phần chưa cuộn tới. Liên kết ghi `[chữ](địa chỉ)`."""
+        request = self.uia.CreateCacheRequest()
+        for prop in (_NAME, _TYPE, _VALUE_TEXT, _PASSWORD):
+            request.AddProperty(prop)
+        kinds = self.uia.CreatePropertyCondition(_TYPE, 50020)
+        for kind in (50005, 50000):  # liên kết, nút
+            kinds = self.uia.CreateOrCondition(kinds, self.uia.CreatePropertyCondition(_TYPE, kind))
+        try:
+            root = self.uia.ElementFromHandle(wintypes.HWND(self.hwnd))
+            # Trình duyệt: chỉ lấy nội dung trang, bỏ thanh công cụ.
+            page = root.FindFirst(4, self.uia.CreatePropertyCondition(_TYPE, 50030)) or root
+            found = page.FindAllBuildCache(4, kinds, request)
+        except (comtypes.COMError, ValueError) as exc:
+            raise LaneError("ứng dụng không trả lời UI Automation") from exc
+        out, size, link = [], 0, ""
+        for i in range(found.Length):
+            try:
+                raw = found.GetElement(i)
+                name, kind = clean(raw.CachedName), raw.CachedControlType
+                url = raw.GetCachedPropertyValue(_VALUE_TEXT) if kind == 50005 else ""
+                if raw.CachedIsPassword:
+                    continue
+            except comtypes.COMError:
+                continue
+            if not name or (kind == 50020 and name in link):  # chữ nằm trong liên kết vừa ghi
+                continue
+            if kind == 50000:
+                if len(name) < 40:  # nút ngắn là điều khiển; nút dài thường là cả một thẻ nội dung
+                    continue
+                link = name
+            if kind == 50005:
+                link = name
+                name = f"[{name}]({url})" if isinstance(url, str) and url.startswith("http") else name
+            size += len(name) + 1
+            if size > limit:
+                out.append("...")
+                break
+            out.append(name)
+        return "\n".join(out)
 
     def _pattern(self, raw, pattern: int, interface: str):
         try:

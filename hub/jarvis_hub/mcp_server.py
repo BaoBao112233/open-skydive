@@ -59,6 +59,11 @@ def build(engine: Engine | None = None) -> FastMCP:
         return await asyncio.to_thread(lambda: get().look(window))
 
     @server.tool()
+    async def read(window: str, limit: int = 20000) -> str:
+        """Read all text and links of a window's page, including parts not scrolled to."""
+        return await asyncio.to_thread(lambda: get().read(window, limit))
+
+    @server.tool()
     async def run_parallel(tasks: list[LaneTask], provider: str = "", dry_run: bool = False) -> list[dict]:
         """Do 1-8 tasks at once, one cursor per window, in the background; the user's mouse stays free.
         `window`: hwnd, exe or title; omit it when `do` starts by opening an app. `do`: the whole task in the user's words."""

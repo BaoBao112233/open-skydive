@@ -623,6 +623,8 @@ pub async fn complete(
     let use_cache = is_claude_model(&provider.model);
 
     if use_cache {
+        // `emitted` tính cả lượt nhiều bước; ở đây chỉ xét chữ do chính lần gọi này in ra.
+        let emitted_before = *emitted;
         match complete_anthropic(
             client,
             provider,
@@ -637,7 +639,9 @@ pub async fn complete(
         .await
         {
             Ok(ok) => return Ok(ok),
-            Err((err, allow_fallback)) if !allow_fallback || *emitted || is_cancelled() => {
+            Err((err, allow_fallback))
+                if !allow_fallback || (*emitted && !emitted_before) || is_cancelled() =>
+            {
                 return Err(err);
             }
             Err(_) => {}
@@ -1493,6 +1497,51 @@ mod tests {
             merged_blocks[3]["cache_control"]["type"].as_str(),
             Some("ephemeral")
         );
+    }
+
+    #[test]
+    fn later_step_still_falls_back_when_messages_endpoint_is_missing() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let sse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+            for (path, status, body) in [
+                ("POST /v1/messages ", "404 Not Found", ""),
+                ("POST /v1/chat/completions ", "200 OK", sse),
+            ] {
+                let (mut sock, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 8192];
+                let n = sock.read(&mut buf).unwrap();
+                assert!(String::from_utf8_lossy(&buf[..n]).starts_with(path));
+                let _ = write!(
+                    sock,
+                    "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let provider = Provider {
+            url: format!("http://{addr}/v1").parse().unwrap(),
+            model: "claudecode:sonnet".into(),
+            key: "k".into(),
+        };
+        let mut emitted = true; // bước trước của lượt đã in chữ
+        let (msg, _) = tauri::async_runtime::block_on(complete(
+            &client().unwrap(),
+            &provider,
+            &[json!({"role": "user", "content": "hi"})],
+            &[],
+            "",
+            false,
+            None,
+            None,
+            None,
+            &mut emitted,
+        ))
+        .unwrap_or_else(|e| panic!("{}", e.0));
+        assert_eq!(msg["content"], "ok");
+        server.join().unwrap();
     }
 
     #[test]

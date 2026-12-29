@@ -3025,11 +3025,15 @@ async fn execute_chat_turn(
     session_id: u32,
     prompt: String,
     attachment: Option<PathBuf>,
+    image: Option<String>,
     events: Option<&Channel<ChatEvent>>,
     voice_origin: bool,
 ) -> Outcome<()> {
     if prompt.trim().is_empty() || prompt.len() > 32_000 {
         return Err("Nội dung trống hoặc quá dài.".into());
+    }
+    if let Some(image) = &image {
+        check_image(image)?;
     }
     let _settings_guard = state
         .settings_gate
@@ -3072,6 +3076,9 @@ async fn execute_chat_turn(
         },
         local_only: settings.local_only,
     };
+    if image.is_some() && cloud.is_none() {
+        return Err("Model chạy trên máy chưa đọc được ảnh. Hãy chọn nhà cung cấp AI khác trong Cài đặt.".into());
+    }
     let document = attachment
         .as_deref()
         .map(|path| workspaces::read_document(&config, path))
@@ -3103,6 +3110,7 @@ async fn execute_chat_turn(
         session_id,
         prompt,
         document,
+        image,
         history,
         destination,
         settings,
@@ -3134,6 +3142,53 @@ async fn execute_chat_turn(
     result.map(|_| ())
 }
 
+const IMAGE_NOTE: &str = "[Có ảnh đính kèm, chỉ gửi cho AI ở lượt này]";
+const MAX_IMAGE_FILE: u64 = 25 * 1024 * 1024;
+
+/// Giao diện đã thu nhỏ ảnh thành JPEG; ở đây chỉ chặn dữ liệu sai dạng hoặc quá lớn.
+fn check_image(image: &str) -> Outcome<()> {
+    let data = image
+        .strip_prefix("data:image/jpeg;base64,")
+        .ok_or("Ảnh đính kèm không đúng định dạng.")?;
+    let valid = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
+    if data.is_empty() || data.len() > 8 * 1024 * 1024 || !data.bytes().all(valid) {
+        return Err("Ảnh đính kèm không hợp lệ hoặc quá lớn.".into());
+    }
+    Ok(())
+}
+
+fn image_mime(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "bmp" => Some("image/bmp"),
+        _ => None,
+    }
+}
+
+/// Tin nhắn gửi cho AI ở lượt này, kèm tài liệu và ảnh nếu có.
+fn user_request(
+    prompt: &str,
+    document: Option<String>,
+    image: Option<String>,
+    time_ctx: &str,
+) -> Value {
+    let text = match document {
+        Some(document) => format!("{prompt}\n\nTài liệu đính kèm:\n{document}"),
+        None => prompt.to_owned(),
+    };
+    let content = match image {
+        Some(url) => json!([
+            {"type": "text", "text": text},
+            {"type": "image_url", "image_url": {"url": url}}
+        ]),
+        None => json!(text),
+    };
+    json!({"role": "user", "content": content, "_jarvis_time": time_ctx})
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn execute_chat_turn_body(
     app: &AppHandle,
@@ -3142,6 +3197,7 @@ async fn execute_chat_turn_body(
     session_id: u32,
     prompt: String,
     document: Option<String>,
+    image: Option<String>,
     history: Vec<Value>,
     destination: Destination,
     settings: Settings,
@@ -3165,6 +3221,7 @@ async fn execute_chat_turn_body(
         session_id,
         prompt,
         document,
+        image,
         history,
         destination,
         settings,
@@ -3208,6 +3265,7 @@ async fn execute_chat_turn_inner(
     session_id: u32,
     prompt: String,
     document: Option<String>,
+    image: Option<String>,
     history: Vec<Value>,
     destination: Destination,
     settings: Settings,
@@ -3366,18 +3424,16 @@ async fn execute_chat_turn_inner(
     let mut saved = messages.len();
     let user_message = json!({
         "role": "user",
-        "content": prompt.trim(),
+        // Lịch sử không giữ ảnh, chỉ ghi chú để AI không đoán mò ở các lượt sau.
+        "content": match &image {
+            Some(_) => format!("{}\n\n{IMAGE_NOTE}", prompt.trim()),
+            None => prompt.trim().to_owned(),
+        },
         "_jarvis_time": time_ctx,
     });
     let user_index = messages.len();
-    messages.push(match document {
-        Some(document) => json!({
-            "role": "user",
-            "content": format!("{}\n\nTài liệu đính kèm:\n{document}", prompt.trim()),
-            "_jarvis_time": time_ctx,
-        }),
-        None => user_message.clone(),
-    });
+    let has_image = image.is_some();
+    messages.push(user_request(prompt.trim(), document, image, &time_ctx));
 
     let mut emitted = false;
     let mut transient_vision: Vec<Value> = Vec::new();
@@ -3460,6 +3516,7 @@ async fn execute_chat_turn_inner(
                     && !emitted
                     && !state.cancel_turn.load(Ordering::SeqCst)
                     && settings.fallback
+                    && !has_image
                     && local_guard.is_none() =>
             {
                 local_guard = Some(state.local.gate.lock().await);
@@ -3830,6 +3887,7 @@ async fn send_message(
     session_id: u32,
     prompt: String,
     attachment: Option<PathBuf>,
+    image: Option<String>,
     events: Channel<ChatEvent>,
 ) -> Outcome<()> {
     execute_chat_turn(
@@ -3839,6 +3897,7 @@ async fn send_message(
         session_id,
         prompt,
         attachment,
+        image,
         Some(&events),
         false,
     )
@@ -4281,7 +4340,7 @@ async fn pick_document(
     app: AppHandle,
     state: State<'_, AppState>,
     workspace_id: u32,
-) -> Outcome<Option<PathBuf>> {
+) -> Outcome<Option<Value>> {
     let config = {
         let profile = state.profile.lock().unwrap();
         state
@@ -4290,22 +4349,36 @@ async fn pick_document(
             .unwrap()
             .config(workspace_id, &profile.settings)?
     };
-    let folder = config
-        .folders
-        .first()
-        .ok_or("Cấp quyền thư mục trong Cài đặt workspace trước.")?;
-    let Some(path) = app
+    let mut dialog = app
         .dialog()
         .file()
-        .set_directory(folder)
-        .add_filter("Văn bản UTF-8", &["txt", "md", "csv", "json"])
-        .blocking_pick_file()
-    else {
+        .add_filter(
+            "Ảnh và văn bản",
+            &["png", "jpg", "jpeg", "webp", "gif", "bmp", "txt", "md", "csv", "json"],
+        );
+    if let Some(folder) = config.folders.first() {
+        dialog = dialog.set_directory(folder);
+    }
+    let Some(path) = dialog.blocking_pick_file() else {
         return Ok(None);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
+    // Người dùng tự chọn đúng một ảnh trong hộp thoại, nên không cần cấp quyền cả thư mục.
+    if let Some(mime) = image_mime(&path) {
+        let size = std::fs::metadata(&path).map_err(|_| "Không mở được ảnh này.")?.len();
+        if size > MAX_IMAGE_FILE {
+            return Err("Ảnh lớn hơn 25 MB.".into());
+        }
+        let bytes = std::fs::read(&path).map_err(|_| "Không mở được ảnh này.")?;
+        let data = assistant::encode_base64(&bytes);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return Ok(Some(json!({"name": name, "image": format!("data:{mime};base64,{data}")})));
+    }
+    if config.folders.is_empty() {
+        return Err("Muốn đính kèm tệp văn bản, hãy cấp quyền thư mục trong Cài đặt workspace trước.".into());
+    }
     workspaces::read_document(&config, &path)?;
-    Ok(Some(path))
+    Ok(Some(json!({"path": path})))
 }
 
 #[tauri::command]
@@ -4729,7 +4802,7 @@ async fn process_captured_voice(app: &AppHandle, wav: Vec<u8>) {
     );
 
     if let Err(err) =
-        execute_chat_turn(app, &state, ws_id, session_id, text, None, None, true).await
+        execute_chat_turn(app, &state, ws_id, session_id, text, None, None, None, true).await
     {
         overlay::set_overlay(app, "error", &err);
         let _ = app.emit("voice-state", json!({"phase": "error", "detail": err}));
@@ -5014,6 +5087,7 @@ fn spawn_background_voice_loops(app: AppHandle) {
                         ws_id,
                         session_id,
                         remainder,
+                        None,
                         None,
                         None,
                         true,
@@ -7502,5 +7576,20 @@ mod tests {
             assert!(err.contains("mã thoát: 2"), "unexpected err: {err}");
             assert!(err.contains("mcp_test_stderr_boom"), "unexpected err: {err}");
         });
+    }
+
+    #[test]
+    fn attached_image_reaches_the_model_and_bad_data_does_not() {
+        let url = "data:image/jpeg;base64,AAAA";
+        assert!(check_image(url).is_ok());
+        for bad in ["", "data:image/jpeg;base64,", "data:text/html;base64,AAAA", "data:image/jpeg;base64,A\"A"] {
+            assert!(check_image(bad).is_err(), "{bad}");
+        }
+        let sent = user_request("xem ảnh", Some("doc".into()), Some(url.into()), "now");
+        assert_eq!(sent["content"][0]["text"], "xem ảnh\n\nTài liệu đính kèm:\ndoc");
+        assert_eq!(sent["content"][1]["image_url"]["url"], url);
+        assert_eq!(user_request("chào", None, None, "now")["content"], "chào");
+        assert_eq!(image_mime(Path::new("A.PNG")), Some("image/png"));
+        assert_eq!(image_mime(Path::new("a.txt")), None);
     }
 }

@@ -152,6 +152,37 @@ type ChatEvent =
 interface ChatMessage { role: string; content: string | null; _jarvis_steps?: ToolStepPayload[] }
 interface SessionView { active: number; sessions: { id: number; title: string }[]; messages: ChatMessage[] }
 type SessionEdit = { type: "create" } | { type: "open" | "delete"; id: number } | { type: "rename"; id: number; title: string };
+interface AttachedImage { name: string; url: string }
+
+const IMAGE_EDGE = 1280;
+
+function readDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Thu nhỏ và đổi sang JPEG: đủ rõ để đọc chữ mà tốn ít token, và mọi nhà cung cấp đều nhận. */
+async function shrinkImage(url: string): Promise<string> {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const scale = Math.min(1, IMAGE_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("canvas");
+  context.fillStyle = "#fff"; // JPEG không có nền trong suốt
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.9);
+}
+
 interface Turn { workspace: number; session: number; history: ChatMessage[]; prompt: string; text: string; status: string; steps: ToolStepPayload[] }
 interface WorkspaceConfig {
   model: string; reasoning_effort: string; persona_preset: string; tools: string[]; apps: Record<string, string>; rules: string;
@@ -294,6 +325,7 @@ async function bootMainApp() {
   let settingsBusy = false;
   let workspace: WorkspaceView;
   let attachment: string | undefined;
+  let attachedImage: AttachedImage | undefined;
   let workspaceRefresh = false;
   let voicePhase = "idle";
   let editingMcpId: string | null = null;
@@ -2197,7 +2229,6 @@ async function bootMainApp() {
     for (const id of ["workspace", "create-workspace", "create-presets", "attach"]) el<HTMLButtonElement>(id).disabled = sessionBusy;
     select("quick-persona").disabled = !!turn || sessionBusy || !snapshot;
     el("workspace-items").querySelectorAll("button").forEach((button) => { button.disabled = sessionBusy; });
-    el<HTMLButtonElement>("attach").disabled ||= !workspace?.config.folders.length;
     for (const id of ["new", "session-actions"]) el<HTMLButtonElement>(id).disabled = sessionBusy;
     el("session-list").querySelectorAll("button").forEach((button) => { button.disabled = sessionBusy; });
     el<HTMLButtonElement>("delete-session").disabled = sessionBusy || (!!turn && turn.workspace === workspace?.active && turn.session === view?.active);
@@ -2218,12 +2249,41 @@ async function bootMainApp() {
     }
   }
 
-  function setAttachment(path?: string) {
+  function setAttachment(path?: string, image?: AttachedImage) {
     attachment = path;
+    attachedImage = image;
     const button = el("clear-attachment");
-    button.hidden = !path;
-    button.textContent = path ? t("Bỏ tệp {0}", [path.split(/[\\/]/).pop()]) : "";
-    button.title = path ?? "";
+    button.hidden = !path && !image;
+    button.textContent = image ? t("Bỏ ảnh {0}", [image.name])
+      : path ? t("Bỏ tệp {0}", [path.split(/[\\/]/).pop()]) : "";
+    button.title = path ?? image?.name ?? "";
+    const preview = el<HTMLImageElement>("attachment-preview");
+    preview.hidden = !image;
+    if (image) preview.src = image.url;
+    else preview.removeAttribute("src");
+  }
+
+  /** Đính kèm ảnh vào cuộc trò chuyện đang mở, trừ khi người dùng đã chuyển sang chỗ khác. */
+  async function attachImage(name: string, url: string | Promise<string>) {
+    const workspaceId = workspace.active;
+    const sessionId = view.active;
+    const here = () => workspace.active === workspaceId && view.active === sessionId;
+    try {
+      const image = { name, url: await shrinkImage(await url) };
+      if (!here()) return;
+      setAttachment(undefined, image);
+      el("chat-status").textContent = "";
+      prompt.focus();
+    } catch {
+      if (here()) el("chat-status").textContent = t("Không mở được ảnh này.");
+    }
+  }
+
+  function takeImageFile(files?: FileList | null): boolean {
+    const file = Array.from(files ?? []).find((f) => f.type.startsWith("image/"));
+    if (!file || navigation || settingsBusy || !view) return false;
+    void attachImage(file.name, readDataUrl(file));
+    return true;
   }
 
   function renderResources() {
@@ -2853,7 +2913,7 @@ async function bootMainApp() {
 
   async function send(event: Event) {
     event.preventDefault();
-    const text = prompt.value.trim();
+    const text = prompt.value.trim() || (attachedImage ? t("Hãy phân tích ảnh này.") : "");
     if (!text || turn || navigation || settingsBusy || !snapshot || !view) return;
     updateChatMcpSuggestion(text);
     if (!snapshot.settings.local_only && (!snapshot.has_key || !workspace.config.model)) {
@@ -2873,6 +2933,7 @@ async function bootMainApp() {
       steps: [],
     };
     const documentPath = attachment;
+    const image = attachedImage;
     const showingTurn = () => workspace.active === current.workspace && view.active === current.session;
     setAttachment();
     turn = current;
@@ -2910,10 +2971,11 @@ async function bootMainApp() {
       if (showingTurn()) status.textContent = current.status;
     };
     try {
-      await invoke("send_message", { workspaceId: current.workspace, sessionId: current.session, prompt: text, attachment: documentPath, events });
+      await invoke("send_message", { workspaceId: current.workspace, sessionId: current.session, prompt: text, attachment: documentPath, image: image?.url, events });
       result = provider;
     } catch (error) {
       result = String(error);
+      if (image && showingTurn() && !attachment && !attachedImage) setAttachment(undefined, image);
     } finally {
       await navigation;
       turn = undefined;
@@ -3647,8 +3709,10 @@ async function bootMainApp() {
     const workspaceId = workspace.active;
     const sessionId = view.active;
     try {
-      const path = await invoke<string | null>("pick_document", { workspaceId });
-      if (path && workspace.active === workspaceId && view.active === sessionId) setAttachment(path);
+      const picked = await invoke<{ path?: string; name?: string; image?: string } | null>("pick_document", { workspaceId });
+      if (!picked || workspace.active !== workspaceId || view.active !== sessionId) return;
+      if (picked.image) await attachImage(picked.name ?? "", picked.image);
+      else setAttachment(picked.path);
     } catch (error) {
       if (workspace.active === workspaceId && view.active === sessionId) el("chat-status").textContent = String(error);
     }
@@ -3787,6 +3851,18 @@ async function bootMainApp() {
     prompt.style.height = `${Math.min(prompt.scrollHeight, 180)}px`;
   }
   prompt.addEventListener("input", autoResizePrompt);
+  prompt.addEventListener("paste", (event) => {
+    // Ô Excel và chữ từ web được chép kèm cả ảnh; khi đó người dùng muốn dán chữ.
+    if (event.clipboardData?.getData("text/plain")) return;
+    if (takeImageFile(event.clipboardData?.files)) event.preventDefault();
+  });
+  // Luôn chặn mặc định, nếu không webview sẽ mở tệp được thả đè lên app.
+  window.addEventListener("dragover", (event) => event.preventDefault());
+  window.addEventListener("drop", (event) => {
+    if (!event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    if (!takeImageFile(event.dataTransfer.files)) el("chat-status").textContent = t("Chỉ kéo thả được ảnh. Tệp văn bản hãy dùng nút đính kèm.");
+  });
   document.querySelectorAll<HTMLButtonElement>(".welcome-card").forEach((btn) => {
     btn.onclick = () => {
       prompt.value = btn.dataset.prompt || "Kiểm tra mức sử dụng CPU, RAM, GPU và dung lượng ổ đĩa hiện tại.";

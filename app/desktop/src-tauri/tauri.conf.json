@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      {"label": "main", "title": "Jarvis Desktop", "width": 1000, "height": 720, "minWidth": 560, "minHeight": 500}
+      {"label": "main", "title": "Jarvis Desktop", "width": 1000, "height": 720, "minWidth": 560, "minHeight": 500, "dragDropEnabled": false}
     ],
     "security": {"csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'; img-src 'self' data:"}
   },

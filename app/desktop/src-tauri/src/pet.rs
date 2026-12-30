@@ -19,7 +19,7 @@ const TIMEOUT: Duration = Duration::from_millis(700);
 /// Changing the look reloads images, which takes much longer than a state update.
 const SLOW_TIMEOUT: Duration = Duration::from_secs(5);
 static LAST_STATE: Mutex<&str> = Mutex::new("idle");
-const UI_OPS: [&str; 5] = ["ping", "skins", "set_skin", "appearance", "language"];
+const UI_OPS: [&str; 7] = ["ping", "skins", "preview", "set_skin", "delete_skin", "appearance", "language"];
 
 /// One request line: parameters plus `token` and `op`, which parameters cannot override.
 pub fn message(token: &str, op: &str, params: &Value) -> Outcome<String> {
@@ -34,7 +34,7 @@ pub fn message(token: &str, op: &str, params: &Value) -> Outcome<String> {
 }
 
 fn timeout_for(op: &str) -> Duration {
-    if matches!(op, "set_skin" | "appearance") {
+    if matches!(op, "set_skin" | "appearance" | "preview" | "import_skin" | "delete_skin") {
         SLOW_TIMEOUT
     } else {
         TIMEOUT

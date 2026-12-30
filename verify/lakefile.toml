@@ -1,0 +1,5 @@
+name = "jarvis-verify"
+defaultTargets = ["Jarvis"]
+
+[[lean_lib]]
+name = "Jarvis"

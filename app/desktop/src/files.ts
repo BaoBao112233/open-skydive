@@ -2,6 +2,7 @@
 // Nhờ vậy mọi nhà cung cấp AI đều nhận được, kể cả nơi không hỗ trợ gửi tệp.
 import { strFromU8, unzipSync } from "fflate";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { columnIndex, serialToText, truncate } from "./attach";
 import { t } from "./i18n";
 
 export interface Attachment { name: string; text?: string; images: string[]; note?: string }
@@ -174,12 +175,7 @@ function readSheets(parts: Parts, limit: number): string {
     const code = (formats.get(String(id)) ?? "").replace(/"[^"]*"|\[[^\]]*\]|\\./g, "");
     return (id >= 14 && id <= 22) || (id >= 45 && id <= 47) || /[dyhs]/i.test(code);
   });
-  const epoch = /^(1|true)$/.test(all(book, "workbookPr")[0]?.getAttribute("date1904") ?? "") ? 24107 : 25569;
-  const asDate = (serial: number) => {
-    const iso = new Date(Math.round((serial - epoch) * 86400) * 1000).toISOString();
-    if (serial < 1) return iso.slice(11, 19);
-    return serial % 1 ? iso.slice(0, 19).replace("T", " ") : iso.slice(0, 10);
-  };
+  const date1904 = /^(1|true)$/.test(all(book, "workbookPr")[0]?.getAttribute("date1904") ?? "");
   const value = (cell: Element): string => {
     const type = cell.getAttribute("t");
     if (type === "inlineStr") return plain(cell);
@@ -187,13 +183,9 @@ function readSheets(parts: Parts, limit: number): string {
     if (type === "s") return strings[Number(raw)] ?? "";
     if (type === "b") return raw === "1" ? "TRUE" : "FALSE";
     if (raw && (!type || type === "n") && dates[Number(cell.getAttribute("s") ?? 0)] && Number.isFinite(Number(raw))) {
-      try { return asDate(Number(raw)); } catch { return raw; }
+      return serialToText(Number(raw), date1904) ?? raw;
     }
     return raw;
-  };
-  const column = (cell: Element, fallback: number) => {
-    const letters = /^[A-Z]+/.exec(cell.getAttribute("r") ?? "")?.[0];
-    return letters ? [...letters].reduce((sum, c) => sum * 26 + c.charCodeAt(0) - 64, 0) - 1 : fallback;
   };
   let out = "";
   for (const sheet of all(book, "sheet")) {
@@ -203,7 +195,7 @@ function readSheets(parts: Parts, limit: number): string {
     out += `${out ? "\n\n" : ""}[${sheet.getAttribute("name")}]`;
     for (const row of all(data, "row")) {
       const cells: string[] = [];
-      for (const cell of all(row, "c")) cells[column(cell, cells.length)] = value(cell).replace(/\s+/g, " ");
+      for (const cell of all(row, "c")) cells[columnIndex(cell.getAttribute("r") ?? "", cells.length)] = value(cell).replace(/\s+/g, " ");
       const line = Array.from(cells, (cell) => cell ?? "").join("\t").trimEnd();
       if (line) out += `\n${row.getAttribute("r") ?? ""}\t${line}`;
       if (out.length > limit) return out; // nơi gọi sẽ cắt và báo cho người dùng
@@ -251,7 +243,7 @@ export async function readAttachment(file: File, room: Room): Promise<Attachment
   let text = result.text?.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().normalize("NFC");
   if (!text && !result.images.length) throw t("Tệp trống hoặc không có chữ đọc được.");
   if (text && text.length > room.text) {
-    text = text.slice(0, room.text);
+    text = truncate(text, room.text);
     result.note ??= t("Quá dài, chỉ gửi phần đầu");
   }
   return { ...result, name: file.name, text };

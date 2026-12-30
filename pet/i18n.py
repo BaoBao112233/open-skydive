@@ -22,6 +22,10 @@ def _row(*values: str) -> Dict[str, str]:
 # Order: vi, en, ja, ko, zh, fr, es, de
 STRINGS: Dict[str, Dict[str, str]] = {
     "settings": _row("Cài đặt...", "Settings...", "設定...", "설정...", "设置...", "Paramètres...", "Ajustes...", "Einstellungen..."),
+    "chat": _row("Chat với Jarvis...", "Chat with Jarvis...", "Jarvis とチャット...", "Jarvis와 채팅...", "与 Jarvis 聊天...", "Discuter avec Jarvis...", "Chatear con Jarvis...", "Mit Jarvis chatten..."),
+    "talk": _row("Nói với Jarvis", "Talk to Jarvis", "Jarvis に話しかける", "Jarvis에게 말하기", "对 Jarvis 说话", "Parler à Jarvis", "Hablar con Jarvis", "Mit Jarvis sprechen"),
+    "chat_click": _row("Bấm vào pet để chat", "Click the pet to chat", "ペットをクリックしてチャット", "펫을 클릭하여 채팅", "点击宠物聊天", "Cliquer sur le pet pour discuter", "Clic en la mascota para chatear", "Zum Chatten auf das Pet klicken"),
+    "chat_missing": _row("Chưa tìm thấy app Jarvis. Hãy mở Jarvis một lần trước nhé.", "Jarvis app not found. Please open Jarvis once first.", "Jarvis アプリが見つかりません。一度 Jarvis を起動してください。", "Jarvis 앱을 찾을 수 없습니다. 먼저 Jarvis를 한 번 실행하세요.", "找不到 Jarvis 应用。请先打开一次 Jarvis。", "Application Jarvis introuvable. Ouvrez Jarvis une première fois.", "No se encontró la app Jarvis. Abre Jarvis una vez primero.", "Jarvis-App nicht gefunden. Bitte Jarvis zuerst einmal öffnen."),
     "stats": _row("Thành tựu & Thống kê...", "Achievements & Stats...", "実績と統計...", "업적 및 통계...", "成就与统计...", "Succès et statistiques...", "Logros y estadísticas...", "Erfolge & Statistik..."),
     "roulette": _row("Đoán ly nước (2 ly)", "Glass Roulette (2 glasses)", "グラスルーレット（2杯）", "컵 룰렛 (2잔)", "猜杯游戏（2杯）", "Roulette des verres (2)", "Ruleta de vasos (2)", "Gläser-Roulette (2)"),
     "coin": _row("Tung đồng xu", "Coin Toss", "コイントス", "동전 던지기", "抛硬币", "Pile ou face", "Cara o cruz", "Münzwurf"),

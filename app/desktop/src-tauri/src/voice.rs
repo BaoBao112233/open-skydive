@@ -4794,7 +4794,8 @@ pub async fn download_component(
                     .args([
                         "--upgrade",
                         "sea-g2p",
-                        "tokenizers",
+                        // 1.0 dropped Tokenizer.encode, which vieneu calls.
+                        "tokenizers<1",
                         "soundfile",
                         "soxr",
                         "PyYAML",
@@ -4880,7 +4881,7 @@ pub async fn download_component(
                     "-X",
                     "utf8",
                     "-c",
-                    "import numpy, onnxruntime, tokenizers, sea_g2p; from vieneu.v3turbo import V3TurboVieNeuTTS; print('VIENEU_OK')",
+                    "import numpy, onnxruntime, tokenizers, sea_g2p; tokenizers.Tokenizer.encode; from vieneu.v3turbo import V3TurboVieNeuTTS; print('VIENEU_OK')",
                 ])
                 .env("PYTHONPATH", &py_path_joined)
                 .stdin(Stdio::null())

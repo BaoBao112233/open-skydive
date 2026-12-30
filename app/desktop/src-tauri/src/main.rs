@@ -8,6 +8,7 @@ mod dev_tools;
 mod diagnostics;
 mod hub;
 mod pet;
+mod petchat;
 mod toolsets;
 mod local;
 mod mcp;
@@ -1823,6 +1824,78 @@ async fn pet_stop() -> Outcome<()> {
     tauri::async_runtime::spawn_blocking(pet::stop)
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Picks an image (or a folder of images) and adds it as a pet. False when cancelled.
+#[tauri::command]
+async fn pet_import(app: AppHandle, folder: bool) -> Outcome<bool> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut builder = app.dialog().file();
+    if let Some(win) = app.get_webview_window("main") {
+        builder = builder.set_parent(&win);
+    }
+    if folder {
+        builder.pick_folder(move |picked| {
+            let _ = tx.send(picked);
+        });
+    } else {
+        builder.add_filter("PNG, GIF, WebP", &["png", "gif", "webp"]).pick_file(move |picked| {
+            let _ = tx.send(picked);
+        });
+    }
+    let Some(picked) = rx.await.map_err(|e| e.to_string())? else {
+        return Ok(false);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || pet::request("import_skin", &json!({ "path": path })))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(true)
+}
+
+#[tauri::command]
+fn pet_chat_view(state: State<AppState>) -> Outcome<Value> {
+    let mut workspaces = state.workspaces.lock().unwrap();
+    let id = workspaces.active();
+    Ok(json!({ "workspace": id, "view": workspaces.sessions(id)?.view() }))
+}
+
+#[tauri::command]
+async fn pet_chat_ask(app: AppHandle, state: State<'_, AppState>, text: String) -> Outcome<()> {
+    let (workspace, session, _) = active_workspace_and_session(&state)?;
+    execute_chat_turn(&app, &state, workspace, session, text, Vec::new(), None, false).await
+}
+
+#[tauri::command]
+fn pet_chat_listen(app: AppHandle, state: State<AppState>) {
+    start_listening(app, state.voice.clone(), true);
+}
+
+#[tauri::command]
+fn pet_chat_new(app: AppHandle, state: State<AppState>) -> Outcome<()> {
+    let mut workspaces = state.workspaces.lock().unwrap();
+    let id = workspaces.active();
+    workspaces.update_sessions(id, |sessions| sessions.create())?;
+    drop(workspaces);
+    let _ = app.emit_to("main", "workspace-changed", Value::Null);
+    Ok(())
+}
+
+#[tauri::command]
+fn pet_chat_close(app: AppHandle) {
+    petchat::hide(&app);
+}
+
+#[tauri::command]
+fn pet_chat_expand(app: AppHandle) {
+    petchat::hide(&app);
+    show(&app);
+}
+
+fn open_pet_chat(app: &AppHandle, request: &petchat::Request) {
+    if petchat::open(app, request) && request.listen {
+        start_listening(app.clone(), app.state::<AppState>().voice.clone(), true);
+    }
 }
 
 #[tauri::command]
@@ -4480,6 +4553,11 @@ fn active_workspace_and_session(state: &AppState) -> Outcome<(u32, u32, Config)>
 }
 
 fn handle_ptt_pressed(app: AppHandle, voice_engine: Arc<voice::VoiceEngine>) {
+    start_listening(app, voice_engine, false);
+}
+
+/// `tap`: one press starts and silence (or a second press) ends it, whatever the hotkey mode is.
+fn start_listening(app: AppHandle, voice_engine: Arc<voice::VoiceEngine>, tap: bool) {
     let state = app.state::<AppState>();
     let (vcfg, cloud_stt_ready) = {
         let profile = state.profile.lock().unwrap();
@@ -4494,11 +4572,12 @@ fn handle_ptt_pressed(app: AppHandle, voice_engine: Arc<voice::VoiceEngine>) {
             && has_key;
         (vcfg, cloud_ok)
     };
+    let tap = tap || vcfg.ptt_mode == "toggle";
     if voice_engine.playback.is_actively_speaking() {
         voice_engine.playback.stop();
     }
     if voice_engine.recording_active.load(Ordering::SeqCst) {
-        if vcfg.ptt_mode == "toggle" {
+        if tap {
             voice_engine.stop_recording_flag.store(true, Ordering::SeqCst);
         }
         return;
@@ -4528,7 +4607,7 @@ fn handle_ptt_pressed(app: AppHandle, voice_engine: Arc<voice::VoiceEngine>) {
     voice_engine
         .playback
         .play_earcon(&vcfg.speaker, voice::Earcon::Start);
-    let hint = if vcfg.ptt_mode == "toggle" {
+    let hint = if tap {
         "Đang nghe… (Bấm lại hoặc dừng nói để gửi)"
     } else {
         "Đang nghe… (Thả phím để gửi)"
@@ -4542,7 +4621,7 @@ fn handle_ptt_pressed(app: AppHandle, voice_engine: Arc<voice::VoiceEngine>) {
         tokio::time::sleep(Duration::from_millis(120)).await;
         let mic = vcfg.mic.clone();
         let duck = vcfg.ducking;
-        let auto_vad = vcfg.ptt_mode == "toggle";
+        let auto_vad = tap;
         let engine_for_rec = voice_engine.clone();
         let rec_result = tauri::async_runtime::spawn_blocking(move || {
             let _duck_guard = voice::DuckGuard::engage(duck);
@@ -5154,7 +5233,10 @@ fn main() {
         return;
     }
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| match petchat::parse_args(&args) {
+            Some(request) => open_pet_chat(app, &request),
+            None => show(app),
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_autostart::Builder::new()
@@ -5232,7 +5314,14 @@ fn main() {
             restore_connection,
             pet_start,
             pet_stop,
-            pet_request
+            pet_request,
+            pet_import,
+            pet_chat_view,
+            pet_chat_ask,
+            pet_chat_listen,
+            pet_chat_new,
+            pet_chat_close,
+            pet_chat_expand
         ])
         .setup(|app| {
             let root = app.path().local_data_dir()?.join("Jarvis");
@@ -5344,6 +5433,10 @@ fn main() {
                 settings_gate: Default::default(),
             });
             let _ = overlay::create_overlay_window(app.handle());
+            let _ = petchat::create(app.handle());
+            if let Some(Err(err)) = hub::data_home().map(|home| petchat::announce(&home)) {
+                diagnostics::log_event(&app.state::<AppState>().root, "WARN", "pet", &err);
+            }
             let hub_client = app.state::<AppState>().client.clone();
             let hub_log_root = app.state::<AppState>().root.clone();
             tauri::async_runtime::spawn(async move {
@@ -5415,12 +5508,23 @@ fn main() {
                     }
                 })
                 .build(app)?;
-            if std::env::args().any(|arg| arg == "--background") {
+            let args: Vec<String> = std::env::args().collect();
+            let pet_request = petchat::parse_args(&args);
+            if pet_request.is_some() || args.iter().any(|arg| arg == "--background") {
                 app.get_webview_window("main").unwrap().hide()?;
+            }
+            if let Some(request) = pet_request {
+                open_pet_chat(app.handle(), &request);
             }
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == petchat::LABEL {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let state = window.state::<AppState>();

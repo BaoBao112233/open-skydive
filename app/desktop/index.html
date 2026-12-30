@@ -12,6 +12,22 @@
     <strong class="overlay-brand">Jarvis</strong>
     <span id="overlay-detail" class="overlay-detail">Đang nghe…</span>
   </div>
+  <section id="petchat" class="petchat" hidden aria-label="Chat với Jarvis">
+    <header class="petchat-head" data-tauri-drag-region>
+      <strong class="overlay-brand" data-tauri-drag-region>Jarvis</strong>
+      <button type="button" id="petchat-new" class="icon-button" title="Trò chuyện mới" aria-label="Trò chuyện mới"><span class="icon" aria-hidden="true">&#xE710;</span></button>
+      <button type="button" id="petchat-expand" class="icon-button" title="Mở cửa sổ Jarvis" aria-label="Mở cửa sổ Jarvis"><span class="icon" aria-hidden="true">&#xE8A7;</span></button>
+      <button type="button" id="petchat-close" class="icon-button" title="Đóng" aria-label="Đóng"><span class="icon" aria-hidden="true">&#xE711;</span></button>
+    </header>
+    <p id="petchat-empty" class="petchat-empty">Hỏi gì cũng được, hoặc bấm micro để nói.</p>
+    <div id="petchat-messages" class="petchat-messages" role="log" aria-live="polite"></div>
+    <p id="petchat-status" class="petchat-status" role="status"></p>
+    <form id="petchat-form" class="petchat-form">
+      <button type="button" id="petchat-mic" class="icon-button" title="Bấm để nói" aria-label="Bấm để nói"><span class="icon" aria-hidden="true">&#xE720;</span></button>
+      <textarea id="petchat-input" rows="1" maxlength="8000" placeholder="Nhắn cho Jarvis…" aria-label="Nhắn cho Jarvis…"></textarea>
+      <button type="submit" id="petchat-send" class="icon-button" title="Gửi" aria-label="Gửi"><span class="icon" aria-hidden="true">&#xE724;</span></button>
+    </form>
+  </section>
   <div id="app-shell" class="layout">
     <aside class="rail">
       <div class="brand">Jarvis</div>
@@ -117,6 +133,7 @@
         <header><h1>Cài đặt</h1><button type="button" class="secondary" id="show-chat">Về trò chuyện</button></header>
         <nav id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Danh mục cài đặt">
           <button type="button" role="tab" class="tab-btn" data-settings-tab="general" aria-selected="true">Chung &amp; AI</button>
+          <button type="button" role="tab" class="tab-btn" data-settings-tab="pet" aria-selected="false">Pet</button>
           <button type="button" role="tab" class="tab-btn" data-settings-tab="voice" aria-selected="false">Giọng nói</button>
           <button type="button" role="tab" class="tab-btn" data-settings-tab="workspace" aria-selected="false">Workspace</button>
           <button type="button" role="tab" class="tab-btn" data-settings-tab="mcp" aria-selected="false">MCP Servers</button>
@@ -152,14 +169,19 @@
           </div>
           <p class="status hub-status" role="status"></p>
         </fieldset>
-        <fieldset id="pet-settings" data-tab="general">
+        <fieldset id="pet-settings" data-tab="pet">
           <legend>Pet trên màn hình</legend>
           <div class="actions">
             <button type="button" id="pet-start" class="secondary">Bật pet</button>
             <button type="button" id="pet-stop" class="secondary">Tắt pet</button>
           </div>
-          <label for="pet-skin">Skin của pet</label>
-          <select id="pet-skin" data-no-i18n></select>
+          <p class="hint">Bấm vào pet trên màn hình để chat, bấm đúp để nói. Kéo để di chuyển, chuột phải để xem thêm.</p>
+          <h3 id="pet-gallery-label">Chọn pet</h3>
+          <div id="pet-gallery" class="pet-gallery" role="group" aria-labelledby="pet-gallery-label" data-no-i18n></div>
+          <div class="actions">
+            <button type="button" id="pet-import-file" class="secondary">Thêm từ ảnh…</button>
+            <button type="button" id="pet-import-folder" class="secondary">Thêm từ thư mục…</button>
+          </div>
           <label for="pet-height">Chiều cao (48–400)</label>
           <input id="pet-height" type="number" min="48" max="400">
           <label for="pet-hue">Tông màu (0–359)</label>

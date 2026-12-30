@@ -68,8 +68,11 @@ def parse_calls(text: str, allowed: set[str]) -> tuple[str, list[dict]]:
         body += len(text[body:]) - len(text[body:].lstrip())
         try:
             data, end = decoder.raw_decode(text, body)
-            name, args = data["name"], data.get("arguments") or {}
-        except (ValueError, KeyError, TypeError, AttributeError):
+            name, args = data["name"], data.get("arguments")
+            if isinstance(args, str) and args.strip():  # nhiều model viết theo kiểu OpenAI: JSON trong chuỗi
+                args = json.loads(args)
+            args = {} if args in (None, "") else args
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             name, args, end = None, None, body
         if not isinstance(name, str) or name not in allowed or not isinstance(args, dict):
             rest.append(text[start:end])

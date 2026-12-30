@@ -278,5 +278,22 @@
 ["Quay lại kết nối trước", "Back to previous connection", "以前の接続に戻す", "이전 연결로 돌아가기", "返回之前的连接", "Revenir à la connexion précédente", "Volver a la conexión anterior", "Zurück zur vorherigen Verbindung"],
 ["Tắt chế độ chỉ dùng model cục bộ?", "Turn off local-only mode?", "ローカル専用モードをオフにしますか？", "로컬 전용 모드를 끌까요?", "关闭仅本地模式？", "Désactiver le mode local uniquement ?", "¿Desactivar el modo solo local?", "Nur-lokal-Modus ausschalten?"],
 ["Nội dung chat và kết quả công cụ sẽ được gửi tới nhà cung cấp đã chọn.", "Chat content and tool results will be sent to the chosen provider.", "チャット内容とツール結果は選択したプロバイダーに送信されます。", "채팅 내용과 도구 결과가 선택한 제공업체로 전송됩니다.", "聊天内容和工具结果将发送给所选服务商。", "Les messages et résultats d'outils seront envoyés au fournisseur choisi.", "El chat y los resultados de herramientas se enviarán al proveedor elegido.", "Chats und Werkzeugergebnisse werden an den gewählten Anbieter gesendet."],
-["Tắt và dùng", "Turn off and use", "オフにして使用", "끄고 사용", "关闭并使用", "Désactiver et utiliser", "Desactivar y usar", "Ausschalten und verwenden"]
+["Tắt và dùng", "Turn off and use", "オフにして使用", "끄고 사용", "关闭并使用", "Désactiver et utiliser", "Desactivar y usar", "Ausschalten und verwenden"],
+["Chat với Jarvis", "Chat with Jarvis", "Jarvis とチャット", "Jarvis와 채팅", "与 Jarvis 聊天", "Discuter avec Jarvis", "Chatear con Jarvis", "Mit Jarvis chatten"],
+["Mở cửa sổ Jarvis", "Open the Jarvis window", "Jarvis ウィンドウを開く", "Jarvis 창 열기", "打开 Jarvis 窗口", "Ouvrir la fenêtre Jarvis", "Abrir la ventana de Jarvis", "Jarvis-Fenster öffnen"],
+["Hỏi gì cũng được, hoặc bấm micro để nói.", "Ask anything, or press the microphone to talk.", "何でも聞いてください。マイクを押して話すこともできます。", "무엇이든 물어보세요. 마이크를 눌러 말할 수도 있습니다.", "随便问，或按麦克风说话。", "Demandez ce que vous voulez, ou appuyez sur le micro pour parler.", "Pregunta lo que quieras o pulsa el micrófono para hablar.", "Frag einfach, oder drücke das Mikrofon zum Sprechen."],
+["Bấm để nói", "Press to talk", "押して話す", "눌러서 말하기", "按下说话", "Appuyer pour parler", "Pulsa para hablar", "Zum Sprechen drücken"],
+["Nhắn cho Jarvis…", "Message Jarvis…", "Jarvis にメッセージ…", "Jarvis에게 메시지…", "给 Jarvis 发消息…", "Écrire à Jarvis…", "Escribe a Jarvis…", "Nachricht an Jarvis…"],
+["Dừng", "Stop", "停止", "중지", "停止", "Arrêter", "Detener", "Stopp"],
+["Đang suy nghĩ…", "Thinking…", "考え中…", "생각 중…", "正在思考…", "Réflexion…", "Pensando…", "Denkt nach…"],
+["Đang thao tác trên máy…", "Working on your computer…", "パソコンを操作中…", "컴퓨터에서 작업 중…", "正在操作电脑…", "Action en cours sur l'ordinateur…", "Trabajando en tu equipo…", "Arbeitet am Computer…"],
+["Bấm vào pet trên màn hình để chat, bấm đúp để nói. Kéo để di chuyển, chuột phải để xem thêm.", "Click the pet on your screen to chat, double-click to talk. Drag to move it, right-click for more.", "画面のペットをクリックでチャット、ダブルクリックで会話。ドラッグで移動、右クリックでメニュー。", "화면의 펫을 클릭하면 채팅, 두 번 클릭하면 음성 대화. 끌어서 이동, 오른쪽 클릭으로 메뉴.", "点击屏幕上的宠物聊天，双击说话。拖动可移动，右键查看更多。", "Cliquez sur le compagnon pour discuter, double-cliquez pour parler. Glissez pour le déplacer, clic droit pour plus.", "Haz clic en la mascota para chatear y doble clic para hablar. Arrástrala para moverla, clic derecho para más.", "Klick auf das Haustier zum Chatten, Doppelklick zum Sprechen. Ziehen zum Bewegen, Rechtsklick für mehr."],
+["Chọn pet", "Choose a pet", "ペットを選ぶ", "펫 선택", "选择宠物", "Choisir un compagnon", "Elige una mascota", "Haustier wählen"],
+["Thêm từ ảnh…", "Add from image…", "画像から追加…", "이미지에서 추가…", "从图片添加…", "Ajouter depuis une image…", "Añadir desde imagen…", "Aus Bild hinzufügen…"],
+["Thêm từ thư mục…", "Add from folder…", "フォルダーから追加…", "폴더에서 추가…", "从文件夹添加…", "Ajouter depuis un dossier…", "Añadir desde carpeta…", "Aus Ordner hinzufügen…"],
+["Đã đổi pet.", "Pet changed.", "ペットを変更しました。", "펫을 변경했습니다.", "已更换宠物。", "Compagnon changé.", "Mascota cambiada.", "Haustier gewechselt."],
+["Đã thêm pet mới.", "New pet added.", "新しいペットを追加しました。", "새 펫을 추가했습니다.", "已添加新宠物。", "Nouveau compagnon ajouté.", "Nueva mascota añadida.", "Neues Haustier hinzugefügt."],
+["Xóa pet {0}", "Delete pet {0}", "ペット {0} を削除", "펫 {0} 삭제", "删除宠物 {0}", "Supprimer {0}", "Eliminar {0}", "{0} löschen"],
+["Bấm × lần nữa để xóa hẳn pet {0}.", "Press × again to permanently delete {0}.", "もう一度 × を押すと {0} を完全に削除します。", "×를 다시 누르면 {0}이(가) 완전히 삭제됩니다.", "再按一次 × 将永久删除 {0}。", "Appuyez encore sur × pour supprimer définitivement {0}.", "Pulsa × otra vez para eliminar {0} definitivamente.", "Noch einmal × drücken, um {0} endgültig zu löschen."],
+["Đã xóa pet {0}.", "Pet {0} deleted.", "ペット {0} を削除しました。", "펫 {0}을(를) 삭제했습니다.", "已删除宠物 {0}。", "{0} supprimé.", "{0} eliminada.", "{0} gelöscht."]
 ]

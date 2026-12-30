@@ -6,6 +6,7 @@ from jarvis_hub.gateway import drop_old_images, to_plan_messages
 from jarvis_hub.intents import Step
 from jarvis_hub.macros import Macros, key
 from jarvis_hub.store import SecretJson, home
+from jarvis_hub.win import LaneError
 
 
 @pytest.mark.parametrize(
@@ -132,7 +133,14 @@ def test_macro_file_is_encrypted_and_bounded(monkeypatch):
         m.put(str(i), [{"verb": "fill", "text": "bí mật"}])
     assert m.get("0") is None and m.get("2")
     assert "bí mật".encode() not in (home() / "macros.bin").read_bytes()
-    assert key("a.exe", "c", "Bấm  LƯU") == key("a.exe", "c", "bấm lưu") != key("b.exe", "c", "bấm lưu")
+    # Chữ hoa, khoảng trắng và ứng dụng khác nhau là việc khác nhau: phát nhầm macro sẽ gõ sai nội dung.
+    keys = [
+        key("a.exe", "c", 'gõ "ABC"'),
+        key("a.exe", "c", 'gõ "abc"'),
+        key("a.exe", "c", 'gõ "a  bc"'),
+        key("b.exe", "c", 'gõ "ABC"'),
+    ]
+    assert len(set(keys)) == 4 and key("a.exe", "c", ' gõ "ABC" ') == keys[0]
 
 
 def test_damaged_secret_file_reads_as_empty():
@@ -217,7 +225,6 @@ def test_long_system_prompt_moves_off_the_command_line():
 def test_manager_accepts_only_its_own_windows():
     from types import SimpleNamespace
 
-    from jarvis_hub.lanes import LaneError
     from jarvis_hub.manager import _json, _tasks
 
     windows = [SimpleNamespace(hwnd=11), SimpleNamespace(hwnd=22)]
@@ -240,3 +247,71 @@ def test_numbers_in_a_report_must_come_from_somewhere():
     assert unseen_numbers("12 × 45 = 540", "tính 12 × 45", 'text "Display is 1,035"') == ["540"]
     assert unseen_numbers("4.200.000 đồng", "x", 'text "Display is 4,200,000"') == []
     assert unseen_numbers("đã điền 3 ô", "x") == []
+
+
+def test_tool_arguments_may_be_a_json_string():
+    def call(args: str):
+        return toolproto.parse_calls(f'{toolproto.OPEN}{{"name":"t","arguments":{args}}}{toolproto.CLOSE}', {"t"})[1]
+
+    assert call('"{\\"a\\":1}"')[0]["function"]["arguments"] == '{"a": 1}'
+    assert call('""')[0]["function"]["arguments"] == call("null")[0]["function"]["arguments"] == "{}"
+    assert not call("[]") and not call("0") and not call('"[1]"') and not call('"hỏng"')
+    assert toolproto.parse_calls(toolproto.OPEN + "[" * 100_000, {"t"})[1] == []
+
+
+def test_manager_json_after_prose_with_braces():
+    from jarvis_hub.manager import _json
+
+    assert _json('Kế hoạch {tóm tắt}: {"tasks":[]} xong') == {"tasks": []}
+    for bad in ("", "{", "không có gì", "{a}{b}"):
+        with pytest.raises(LaneError):
+            _json(bad)
+
+
+def test_relative_changes_are_not_recorded():
+    from jarvis_hub.lanes import _RELATIVE
+
+    assert all(
+        _RELATIVE.search(t) for t in ("tăng số lượng thêm 1", "Add 2 to the total", "cộng 5 vào ô Tổng", "数量を増やして")
+    )
+    assert not any(_RELATIVE.search(t) for t in ("điền 5 vào ô Tổng", "enter 5 into the box Total"))
+
+
+def test_typed_text_keeps_curly_quotes():
+    from openskydive.commands import parse_line, quote
+
+    for text in ("“xin chào”", "it’s", '„a" b”', "a\\n“b"):
+        assert parse_line("type " + quote(text)).args["text"] == text
+    assert parse_line("type “xin chào”").args["text"] == "xin chào"
+
+
+def test_macro_text_must_stand_alone_in_the_task():
+    from jarvis_hub.lanes import quoted_in
+
+    for text, said in (
+        ("5", "điền 15 vào ô"),
+        ("5", "điền 1.5 vào ô"),
+        ("1", "điền 1,5 vào ô"),
+        ("5", "điền -5"),
+        ("an", "gõ lan"),
+    ):
+        assert not quoted_in(text, said), (text, said)
+    for text, said in (
+        ("5", "điền 15 rồi 5."),
+        ("an", 'gõ "an"'),
+        ("田中", "名前に田中を入力"),
+        ("5", "数量に5を入力"),
+        ("", "bấm lưu"),
+    ):
+        assert quoted_in(text, said), (text, said)
+
+
+def test_typing_a_line_break_always_asks():
+    import asyncio
+
+    from openskydive.commands import parse_line, quote
+    from openskydive.safety.gate import SafetyGate
+
+    gate = SafetyGate(None, platform="windows")
+    for text in ("chào\n", "\rchào", "a\nb", "\n"):
+        assert asyncio.run(gate.assess(parse_line("type " + quote(text)))).action == "confirm"

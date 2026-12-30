@@ -50,6 +50,43 @@ Rules: write all the commands you are sure of in one reply, and end with done wh
 # chạy lại sẽ đảo ngược trạng thái. Những thứ đó không được ghi vào macro.
 # brain đổi "backspace" thành "delete"; ghi lại bằng tên đọc ngược ra đúng phím cũ.
 _KEY_NAMES = {"delete": "backspace", "forwarddelete": "del"}
+# "Tăng số lượng thêm 1": giá trị phải gõ phụ thuộc con số đang có, phát lại macro sẽ sai.
+_RELATIVE = re.compile(
+    r"\b(thêm|tăng|giảm|bớt|cộng|trừ|nhân|chia|gấp|add|increase|decrease|increment|subtract|multiply|double|plus|minus|"
+    r"ajoute[rz]?|augmente[rz]?|diminue[rz]?|suma[r]?|aumenta[r]?|resta[r]?|erhöhe?|verringere?|addiere?)\b|"
+    "増や|減ら|足し|増加|减少|加上|减去|더하|늘려|줄여|빼",
+    re.I,
+)
+
+
+def quoted_in(text: str, said: str) -> bool:
+    """`text` đứng trọn trong câu lệnh, không phải mẩu của số hay từ khác: "5" không nằm trong "15" hay "1.5".
+    Chữ Nhật, Trung không có dấu cách nên chỉ xét ranh giới giữa các ký tự cùng loại."""
+    if not text:
+        return True
+
+    def joined(a: str, b: str) -> bool:
+        return (a.isdigit() and b.isdigit()) or (_latin(a) and _latin(b))
+
+    at = said.find(text)
+    while at >= 0:
+        before, after = said[:at], said[at + len(text) :]
+        left = bool(before) and joined(before[-1], text[0])
+        right = bool(after) and joined(text[-1], after[0])
+        if text[0].isdigit():
+            left = left or bool(re.search(r"\d[.,]$|(?<![\w.])-$", before))
+        if text[-1].isdigit():
+            right = right or bool(re.match(r"[.,]\d", after))
+        if not left and not right:
+            return True
+        at = said.find(text, at + 1)
+    return False
+
+
+def _latin(ch: str) -> bool:
+    return ch.isalpha() and ord(ch) < 0x2000
+
+
 _STATIC = {"AXButton", "AXMenuItem", "AXMenuButton", "AXTab", "AXTextField", "AXTextArea", "AXRadioButton"}
 
 
@@ -614,6 +651,9 @@ class _Lane:
             return
         el, said = cmd.args.get("element"), intents.normalize(self.task.do).casefold()
         text = str(cmd.args.get("text", ""))
+        if re.search(r"\d", text) and _RELATIVE.search(self.task.do):
+            self.recorded = None
+            return
         if cmd.verb == "press":
             self.recorded.append(
                 {"verb": "press", "target": "+".join(_KEY_NAMES.get(k, k) for k in cmd.args["keys"]), "text": ""}
@@ -623,7 +663,7 @@ class _Lane:
             and cmd.verb in {"el_press", "el_type"}
             and el["role"] in _STATIC
             and element_name(el)
-            and intents.normalize(text).casefold() in said
+            and quoted_in(intents.normalize(text).casefold(), said)
         ):
             self.recorded.append(
                 {

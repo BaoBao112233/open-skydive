@@ -219,7 +219,10 @@ def _unterminated_quote(text: str) -> bool:
 
 
 def _clean(line: str) -> str:
-    s = line.translate(_SMART).strip()
+    # Curly quotes used as delimiters are read as straight ones; inside a
+    # straight-quoted string they are the user's text and must be typed as is.
+    m = re.match(r'([^"“”„]*")(.*)("[\s;)`]*)$', line, re.S)
+    s = (m.group(1).translate(_SMART) + m.group(2) + m.group(3) if m else line.translate(_SMART)).strip()
     s = _PREFIX.sub("", s, count=1)
     while s.endswith("`") and not _BACKTICK_KEY.fullmatch(s):
         s = s[:-1]

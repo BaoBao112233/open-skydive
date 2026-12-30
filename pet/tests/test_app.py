@@ -118,3 +118,76 @@ def test_settings_tabs_and_gameplay_paths_without_game_assets(app):
     app.open_shot_roulette()
     app.drop_drink()
     app.root.update()
+
+
+def _click(app):
+    pet = app.main_pet
+    pet.drag_moved = False
+    pet.on_release(None)
+
+
+def test_click_opens_chat_and_double_click_listens(app, monkeypatch):
+    import app_link
+
+    calls = []
+    monkeypatch.setattr(app_link, "open_chat", lambda _dir, box, listen: calls.append((box, listen)) or True)
+    _click(app)
+    _click(app)
+    app._last_chat_click = 0.0
+    _click(app)
+    pet = app.main_pet
+    box = (round(pet.x), round(pet.y), pet.pet_w, pet.pet_h)
+    assert [listen for _box, listen in calls] == [False, True, False] and calls[0][0] == box
+    app.chat_click_var.set(False)
+    app.toggle_chat_on_click()
+    _click(app)
+    assert len(calls) == 3 and app.appearance_config()["chat_on_click"] is False
+
+
+def test_missing_app_is_said_not_silent(app, monkeypatch):
+    import app_link
+
+    monkeypatch.setattr(app_link, "open_chat", lambda *_a: False)
+    said = []
+    monkeypatch.setattr(app.main_pet, "say_text", lambda text, force=False: said.append(text))
+    app.open_chat()
+    assert said
+
+
+def test_find_app_accepts_only_the_jarvis_program(tmp_path):
+    import app_link
+
+    assert app_link.find_app(tmp_path, tmp_path) is None
+    release = tmp_path / "app/desktop/src-tauri/target/release"
+    release.mkdir(parents=True)
+    built = release / "jarvis-desktop.exe"
+    built.touch()
+    other = tmp_path / "evil.exe"
+    other.touch()
+    for info in ("", "[]", "{}", '{"exe": 5}', json.dumps({"exe": str(other)}), '{"exe": "C:/gone/Jarvis.exe"}'):
+        (tmp_path / "app.json").write_text(info, encoding="utf-8")
+        assert app_link.find_app(tmp_path, tmp_path) == built, info
+    last = tmp_path / "Jarvis.exe"
+    last.touch()
+    (tmp_path / "app.json").write_text(json.dumps({"exe": str(last)}), encoding="utf-8")
+    assert app_link.find_app(tmp_path, tmp_path) == last
+
+
+def test_settings_can_preview_import_and_delete_pets(app, tmp_path):
+    from PIL import Image
+
+    import control
+
+    run = lambda op, **args: control.execute(app, {"op": op, **args})
+    for skin in run("skins")["skins"]:
+        reply = run("preview", id=skin["id"])
+        assert reply["image"].startswith("data:image/png;base64,") and len(json.dumps(reply)) < control.MAX_LINE
+        assert skin["builtin"]
+    assert not run("preview", id="nope")["ok"] and not run("delete_skin", id="jarvis")["ok"]
+    source = tmp_path / "Mèo.png"
+    Image.effect_noise((900, 900), 90).convert("RGB").save(source)
+    added = run("import_skin", path=str(source))
+    assert added["ok"] and app.skin_id == added["id"]
+    assert len(json.dumps(run("preview", id=added["id"]))) < control.MAX_LINE
+    assert run("delete_skin", id=added["id"])["ok"] and app.skin_id == "jarvis"
+    assert not run("import_skin", path=str(tmp_path / "missing.png"))["ok"]

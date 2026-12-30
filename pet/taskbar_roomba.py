@@ -1848,6 +1848,11 @@ class PetActor:
                 self.render_current_frame()
             if self.shake_dizzy_pending:
                 self._trigger_dizzy()
+        elif self.app.chat_on_click:
+            if self.app.click_enabled and not self.app.paused:
+                self.start_reaction("click")
+            self.app.record_stat("clicks")
+            self.app.click_chat(self)
         elif not self.app.paused:
             if (
                 not self.is_clone
@@ -2859,6 +2864,7 @@ class TaskbarRoombaApp(PetFeatures):
         self.autohide_var = tk.BooleanVar(value=self.auto_hide_fullscreen)
         self.hover_var = tk.BooleanVar(value=self.hover_enabled)
         self.click_var = tk.BooleanVar(value=self.click_enabled)
+        self.chat_click_var = tk.BooleanVar(value=self.chat_on_click)
         self.quotes_var = tk.BooleanVar(value=self.quotes_enabled)
         self.quotes_lang_var = tk.StringVar(value=self.quotes_lang)
         self.ui_lang_var = tk.StringVar(value=self.ui_lang)
@@ -2890,6 +2896,10 @@ class TaskbarRoombaApp(PetFeatures):
         def check(key: str, var: tk.Variable, command) -> None:
             self.menu.add_checkbutton(label=i18n.tr(key, lang), variable=var, command=command)
 
+        cmd(self.menu, "chat", self.open_chat)
+        cmd(self.menu, "talk", lambda: self.open_chat(listen=True))
+        check("chat_click", self.chat_click_var, self.toggle_chat_on_click)
+        self.menu.add_separator()
         cmd(self.menu, "settings", self.open_settings_window)
         self.menu.add_separator()
         cmd(self.menu, "roulette", self.open_shot_roulette)

@@ -10,15 +10,16 @@ import contextlib
 import hashlib
 import threading
 import time
+import unicodedata
 
-from . import intents
 from .store import SecretJson
 
 MAX_MACROS = 500
 
 
 def key(exe: str, cls: str, instruction: str) -> str:
-    text = "\0".join((exe, cls, intents.normalize(instruction).casefold()))
+    # Giữ nguyên chữ hoa và khoảng trắng: "gõ ABC" và "gõ abc" là hai việc khác nhau (verify/Jarvis/Keys.lean).
+    text = "\0".join((exe, cls, unicodedata.normalize("NFC", instruction).strip()))
     return hashlib.sha256(text.encode()).hexdigest()[:32]
 
 

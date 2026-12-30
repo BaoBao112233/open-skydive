@@ -4,7 +4,7 @@ import { LANGUAGES, t, type I18n, type Language } from "./i18n";
 
 interface HubProvider { id: string; label: string; kind: string; ready: boolean; hint: string }
 export interface UpdateInfo { configured: boolean; repo_url: string }
-interface Skin { id: string; name: string }
+interface Skin { id: string; name: string; builtin: boolean }
 
 export interface IntegrationHooks {
   i18n: I18n;
@@ -100,11 +100,58 @@ async function petRequest<T>(op: string, params: object = {}): Promise<T> {
   return invoke<T>("pet_request", { op, params });
 }
 
+/** Ảnh đại diện từng pet; bấm là đổi ngay. */
+function renderGallery(skins: Skin[], active: string) {
+  byId("pet-gallery").replaceChildren(...skins.map((skin) => {
+    const card = document.createElement("div");
+    card.className = "pet-card";
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "pet-pick";
+    pick.setAttribute("aria-pressed", String(skin.id === active));
+    const image = document.createElement("img");
+    image.alt = "";
+    void petRequest<{ image: string }>("preview", { id: skin.id }).then((reply) => { image.src = reply.image; }).catch(() => {});
+    const name = document.createElement("span");
+    name.textContent = skin.name;
+    pick.append(image, name);
+    pick.onclick = () => void petAction(async () => {
+      await petRequest("set_skin", { id: skin.id });
+      document.querySelectorAll(".pet-pick").forEach((node) => node.setAttribute("aria-pressed", String(node === pick)));
+      return t("Đã đổi pet.");
+    });
+    card.append(pick);
+    if (!skin.builtin) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "pet-remove";
+      remove.textContent = "×";
+      remove.title = t("Xóa pet {0}", [skin.name]);
+      remove.setAttribute("aria-label", remove.title);
+      let armed = false;
+      remove.onclick = () => {
+        if (!armed) { // bấm lần hai mới xóa thật
+          armed = true;
+          petStatus(t("Bấm × lần nữa để xóa hẳn pet {0}.", [skin.name]));
+          window.setTimeout(() => { armed = false; }, 4000);
+          return;
+        }
+        void petAction(async () => {
+          await petRequest("delete_skin", { id: skin.id });
+          await loadPet();
+          return t("Đã xóa pet {0}.", [skin.name]);
+        });
+      };
+      card.append(remove);
+    }
+    return card;
+  }));
+}
+
 async function loadPet() {
   try {
     const { skins, active } = await petRequest<{ skins: Skin[]; active: string }>("skins");
-    const select = byId<HTMLSelectElement>("pet-skin");
-    select.replaceChildren(...skins.map((skin) => new Option(skin.name, skin.id, false, skin.id === active)));
+    renderGallery(skins, active);
     const look = await petRequest<Record<string, string | number>>("appearance");
     for (const key of [...RANGE_FIELDS, "name"] as const) {
       if (look[key] !== undefined) byId<HTMLInputElement>(`pet-${key}`).value = String(look[key]);
@@ -115,10 +162,10 @@ async function loadPet() {
   }
 }
 
-async function petAction(work: () => Promise<unknown>, done: string) {
+/** `work` trả về câu báo kết quả. */
+async function petAction(work: () => Promise<string>) {
   try {
-    await work();
-    petStatus(done);
+    petStatus(await work());
   } catch (error) {
     petStatus(String(error));
   }
@@ -142,14 +189,29 @@ async function startPet(language: Language) {
 
 function initPet(hooks: IntegrationHooks) {
   byId("pet-start").onclick = () => void startPet(hooks.i18n.language());
-  byId("pet-stop").onclick = () => void petAction(() => invoke("pet_stop"), t("Đã tắt pet."));
-  const skin = byId<HTMLSelectElement>("pet-skin");
-  skin.onchange = () => void petAction(() => petRequest("set_skin", { id: skin.value }), t("Đã đổi skin."));
+  byId("pet-stop").onclick = () => void petAction(async () => {
+    await invoke("pet_stop");
+    byId("pet-gallery").replaceChildren();
+    return t("Đã tắt pet.");
+  });
+  const importPet = (folder: boolean) => petAction(async () => {
+    try {
+      if (!(await invoke<boolean>("pet_import", { folder }))) return "";
+      return t("Đã thêm pet mới.");
+    } finally {
+      await loadPet();
+    }
+  });
+  byId("pet-import-file").onclick = () => void importPet(false);
+  byId("pet-import-folder").onclick = () => void importPet(true);
   for (const key of [...RANGE_FIELDS, "name"] as const) {
     const field = byId<HTMLInputElement>(`pet-${key}`);
     field.onchange = () => {
       const value = key === "name" ? field.value.trim() : Number(field.value);
-      void petAction(() => petRequest("appearance", { [key]: value }), t("Đã cập nhật giao diện pet."));
+      void petAction(async () => {
+        await petRequest("appearance", { [key]: value });
+        return t("Đã cập nhật giao diện pet.");
+      });
     };
   }
 }

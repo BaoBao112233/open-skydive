@@ -23,14 +23,16 @@ REVIEW = """You manage workers. Compare their reports with the goal. Reply with 
 
 
 def _json(text: str) -> dict:
+    """Đối tượng JSON đầu tiên trong câu trả lời, kể cả khi trước nó có lời dẫn chứa dấu ngoặc."""
     start = text.find("{")
-    try:
-        value, _ = json.JSONDecoder().raw_decode(text, max(start, 0))
-    except ValueError as exc:
-        raise LaneError("agent quản lý trả lời sai định dạng") from exc
-    if not isinstance(value, dict):
-        raise LaneError("agent quản lý trả lời sai định dạng")
-    return value
+    while start >= 0:
+        try:
+            value, _ = json.JSONDecoder().raw_decode(text, start)
+        except (ValueError, RecursionError):
+            start = text.find("{", start + 1)
+            continue
+        return value
+    raise LaneError("agent quản lý trả lời sai định dạng")
 
 
 def _tasks(items: object, windows: list) -> list[Task]:

@@ -29,11 +29,18 @@ Thư mục dữ liệu chung: `%LOCALAPPDATA%\JarvisOne\` (biến `JARVIS_ONE_HO
 | `ping` | | kiểm tra |
 | `state` | `value`: `idle`, `listening`, `thinking`, `working`, `done`, `error` | trạng thái trợ lý |
 | `say` | `text` (tối đa 500 ký tự) | bong bóng thoại |
-| `skins` | | `{"skins":[{"id","name"}],"active":id}` |
+| `skins` | | `{"skins":[{"id","name","builtin"}],"active":id}` |
 | `set_skin` | `id` | đổi skin |
+| `preview` | `id` | `{"image": "data:image/png;base64,..."}`, tối đa 96×96 |
+| `import_skin` | `path` | thêm pet từ ảnh hoặc thư mục và dùng luôn; trả `id` |
+| `delete_skin` | `id` | xóa pet đã thêm (không xóa được pet có sẵn) |
 | `appearance` | tùy chọn `height`, `hue` (0..359), `saturation` (0..200), `opacity` (20..100), `name` | sửa giao diện; trả giá trị hiện tại |
 | `language` | `value` | đổi ngôn ngữ giao diện và thoại |
 | `quit` | | thoát |
+
+Chiều ngược lại, khi bấm vào pet: pet chạy lại app với `--pet-chat x,y,w,h` (thêm `--listen` khi bấm đúp).
+App chỉ chạy một bản nên bản đang chạy nhận tham số và mở khung chat cạnh pet; nếu chưa chạy thì app khởi động.
+App ghi đường dẫn của mình vào `app.json`: `{"exe": "..."}`.
 
 ## Ngôn ngữ
 

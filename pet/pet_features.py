@@ -9,6 +9,7 @@ import tkinter as tk
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
+import app_link
 import control
 import i18n
 import skins
@@ -18,6 +19,7 @@ DEFAULT_NAME = "Jarvis"
 # Seconds before a state falls back to idle unless the assistant sends it again.
 STATE_TIMEOUT = {"listening": 60.0, "thinking": 300.0, "working": 300.0, "done": 4.0, "error": 8.0}
 FOREVER = 999999
+DOUBLE_CLICK_S = 0.45
 
 
 class PetFeatures:
@@ -32,6 +34,8 @@ class PetFeatures:
         self.hue = 0
         self.saturation = 100
         self.pet_name = DEFAULT_NAME
+        self.chat_on_click = True
+        self._last_chat_click = 0.0
         self.assistant_state = "idle"
         self._state_until: float | None = None
         self._state_clip_on = False
@@ -49,12 +53,15 @@ class PetFeatures:
         name = data.get("pet_name")
         if isinstance(name, str) and name.strip():
             self.pet_name = name.strip()[: control.MAX_NAME]
+        if isinstance(data.get("chat_on_click"), bool):
+            self.chat_on_click = data["chat_on_click"]
         if isinstance(data.get("skin_id"), str):
             self.skin_id = data["skin_id"]
 
     def appearance_config(self) -> Dict[str, Any]:
         return {"skin_id": self.skin_id, "opacity": self.opacity, "hue": self.hue,
-                "saturation": self.saturation, "pet_name": self.pet_name}
+                "saturation": self.saturation, "pet_name": self.pet_name,
+                "chat_on_click": self.chat_on_click}
 
     @property
     def active_skin(self) -> skins.Skin:
@@ -154,12 +161,12 @@ class PetFeatures:
         self.set_skin(DEFAULT_SKIN)
 
     # --- control target ---
-    def list_skins(self) -> Tuple[List[Dict[str, str]], str]:
+    def list_skins(self) -> Tuple[List[Dict[str, Any]], str]:
         self.skin_catalog = {
             **skins.discover(self.builtin_skins_dir, self.user_skins_dir),
             self.skin_id: self.active_skin,
         }
-        return [{"id": s.id, "name": s.name} for s in self.skin_catalog.values()], self.skin_id
+        return [{"id": s.id, "name": s.name, "builtin": s.builtin} for s in self.skin_catalog.values()], self.skin_id
 
     def set_skin(self, skin_id: str) -> bool:
         if skin_id not in self.skin_catalog:
@@ -168,6 +175,30 @@ class PetFeatures:
         if ok:
             self.save_config()
         return ok
+
+    def skin_preview(self, skin_id: str) -> str:
+        skin = self.skin_catalog.get(skin_id)
+        if skin is None:
+            raise ValueError("unknown skin id")
+        return skins.preview(skin)
+
+    # --- chat with the assistant ---
+    def click_chat(self, actor: Any) -> None:
+        """One click opens (or closes) the chat box, a second quick one starts listening."""
+        now = time.monotonic()
+        double = now - self._last_chat_click < DOUBLE_CLICK_S
+        self._last_chat_click = 0.0 if double else now
+        self.open_chat(actor, listen=double)
+
+    def open_chat(self, actor: Any = None, listen: bool = False) -> None:
+        pet = actor or self.main_pet
+        box = (round(pet.x), round(pet.y), pet.pet_w, pet.pet_h)
+        if not app_link.open_chat(self.data_dir, box, listen):
+            pet.say_text(i18n.tr("chat_missing", self.ui_lang), force=True)
+
+    def toggle_chat_on_click(self) -> None:
+        self.chat_on_click = self.chat_click_var.get()
+        self.save_config()
 
     def set_language(self, value: str) -> None:
         self.ui_lang = self.quotes_lang = i18n.normalize(value)

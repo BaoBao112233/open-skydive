@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import os
 import re
@@ -362,6 +364,19 @@ def delete_skin(skin_id: str, user_dir: Path) -> bool:
         return False
     shutil.rmtree(target)
     return True
+
+
+def preview(skin: Skin, size: int = 96) -> str:
+    """First frame as a small PNG data URL; always fits one control-channel line."""
+    try:
+        with Image.open(skin.main) as img:
+            frame = img.convert("RGBA")
+    except Exception as exc:
+        raise SkinError(f"unreadable image: {skin.main.name}") from exc
+    frame.thumbnail((size, size), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    frame.save(out, "PNG", optimize=True)
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 
 def adjust_colors(img: Image.Image, hue: int = 0, saturation: int = 100) -> Image.Image:

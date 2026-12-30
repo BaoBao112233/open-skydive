@@ -604,7 +604,40 @@ pub fn build_anthropic_request(
     Ok(body)
 }
 
+/// `emitted` tính cả lượt nhiều bước. Việc thử lại chỉ được xét chữ do chính lần gọi này in ra,
+/// nếu không thì bước hai trở đi không bao giờ được thử lại (verify/Jarvis/Retry.lean).
 pub async fn complete(
+    client: &Client,
+    provider: &Provider,
+    messages: &[Value],
+    tools: &[Value],
+    reasoning_effort: &str,
+    include_usage: bool,
+    channel: Option<&Channel<ChatEvent>>,
+    cancel_flag: Option<&std::sync::atomic::AtomicBool>,
+    cancel_notify: Option<&tokio::sync::Notify>,
+    emitted: &mut bool,
+) -> Result<(Value, crate::assistant::TurnUsage), StreamError> {
+    let mut now = false;
+    let result = complete_with_retries(
+        client,
+        provider,
+        messages,
+        tools,
+        reasoning_effort,
+        include_usage,
+        channel,
+        cancel_flag,
+        cancel_notify,
+        &mut now,
+    )
+    .await;
+    *emitted |= now;
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn complete_with_retries(
     client: &Client,
     provider: &Provider,
     messages: &[Value],
@@ -623,8 +656,6 @@ pub async fn complete(
     let use_cache = is_claude_model(&provider.model);
 
     if use_cache {
-        // `emitted` tính cả lượt nhiều bước; ở đây chỉ xét chữ do chính lần gọi này in ra.
-        let emitted_before = *emitted;
         match complete_anthropic(
             client,
             provider,
@@ -639,9 +670,7 @@ pub async fn complete(
         .await
         {
             Ok(ok) => return Ok(ok),
-            Err((err, allow_fallback))
-                if !allow_fallback || (*emitted && !emitted_before) || is_cancelled() =>
-            {
+            Err((err, allow_fallback)) if !allow_fallback || *emitted || is_cancelled() => {
                 return Err(err);
             }
             Err(_) => {}
@@ -1497,6 +1526,60 @@ mod tests {
             merged_blocks[3]["cache_control"]["type"].as_str(),
             Some("ephemeral")
         );
+    }
+
+    /// Máy chủ thật giả lập: trả lần lượt các mã trạng thái, 200 thì trả lời "ok".
+    fn later_step_against(statuses: &'static [&'static str]) -> Result<Value, String> {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for status in statuses {
+                let (mut sock, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 16384];
+                let _ = sock.read(&mut buf).unwrap();
+                let body = if *status == "200 OK" {
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                } else {
+                    ""
+                };
+                let _ = write!(
+                    sock,
+                    "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let provider = Provider {
+            url: format!("http://{addr}/v1").parse().unwrap(),
+            model: "claudecode:sonnet".into(),
+            key: "k".into(),
+        };
+        let mut emitted = true;
+        let result = tauri::async_runtime::block_on(complete(
+            &client().unwrap(),
+            &provider,
+            &[json!({"role": "user", "content": "hi"})],
+            &[],
+            "high",
+            true,
+            None,
+            None,
+            None,
+            &mut emitted,
+        ));
+        assert!(emitted, "chữ của bước trước không được quên");
+        result.map(|(msg, _)| msg["content"].clone()).map_err(|e| e.0)
+    }
+
+    #[test]
+    fn later_step_retries_every_rejected_option() {
+        const NO: &str = "400 Bad Request";
+        // /messages, rồi có cache, không cache, cuối cùng bỏ cả effort và usage.
+        assert_eq!(later_step_against(&["404 Not Found", NO, "200 OK"]).unwrap(), "ok");
+        assert_eq!(later_step_against(&["404 Not Found", NO, NO, "200 OK"]).unwrap(), "ok");
+        assert!(later_step_against(&["404 Not Found", NO, NO, NO]).is_err());
+        assert!(later_step_against(&["401 Unauthorized"]).is_err());
     }
 
     #[test]

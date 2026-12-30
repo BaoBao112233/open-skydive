@@ -18,7 +18,7 @@ const STORAGE_KEY = "jarvis.language";
 const ATTRS = ["placeholder", "title", "aria-label"];
 const PROTECTED = [
   "[data-no-i18n]", "code", "pre", "textarea", "script", "style",
-  "#messages > :not(#welcome)", "#session-list", "#chat-title", "#workspace-items",
+  "#messages > :not(#welcome)", "#petchat-messages", "#session-list", "#chat-title", "#workspace-items",
   "#workspace-name-current", "#workspace-legend", "#memories", "#folders", "#skills",
   "#apps", ".about-release-item",
 ].join(",");
